@@ -16,6 +16,8 @@
 머지된 경우다. 추가 커밋은 커밋 시각(committedDate)으로 판단하므로, PR을 연 뒤 rebase하면 수정으로 센다.
 사용량(토큰)은 gh로 알 수 없어 넣지 않는다.
 """
+from __future__ import annotations
+
 import argparse
 import datetime as dt
 import glob

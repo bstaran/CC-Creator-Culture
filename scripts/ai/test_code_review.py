@@ -5,12 +5,14 @@
 """
 import importlib.util
 import os
+import sys
 import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("code_review", os.path.join(HERE, "code-review.py"))
 cr = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = cr
 spec.loader.exec_module(cr)
 
 DIFF = """diff --git a/apps/x/Foo.java b/apps/x/Foo.java

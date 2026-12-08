@@ -1,6 +1,6 @@
 # user-service
 
-인증(`auth`), 사용자(`user`), 크리에이터 가입/승인(`creator`), 팔로우(`follow`), 알림(`notification`). 루트 `CLAUDE.md` 규칙을 먼저 따른다.
+인증(`auth`), 사용자(`user`), 크리에이터 가입/승인(`creator`), 팔로우(`follow`), 알림(`notification`). 루트 `AGENTS.md` 규칙을 먼저 따른다.
 
 ## 테스트
 

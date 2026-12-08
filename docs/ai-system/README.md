@@ -1,6 +1,6 @@
 # AI 작업 체계 소개
 
-이 레포에서 AI(Claude Code)로 개발할 때 쓰는 작업 방식과 도구를 설명한다. 사용 방법은 [guide.md](guide.md), 설계 배경과 결정 기록은 [plan.md](plan.md)에 있다.
+이 레포에서 AI 에이전트(Claude Code, Antigravity, Codex 등)로 개발할 때 쓰는 작업 방식과 도구를 설명한다. 사용 방법은 [guide.md](guide.md), 설계 배경과 결정 기록은 [plan.md](plan.md)에 있다.
 
 ## 한 줄 요약
 
@@ -24,7 +24,7 @@ flowchart LR
   T --> B["기준 고정<br/>테스트, 스펙"]
   B --> I[구현]
   I --> V["검증<br/>빌드, 테스트"]
-  V --> RV["리뷰<br/>Claude 리뷰어 + Gemini"]
+  V --> RV["리뷰<br/>역할별 리뷰어 + 교차 모델"]
   RV --> P[PR]
   P --> H["사람<br/>리뷰, 머지"]
 ```
@@ -32,7 +32,7 @@ flowchart LR
 1. **분류**: 모든 요청은 `/triage`로 시작하며, 여기서 작업 종류(트랙)와 완료 기준, 위험 요소를 정한다.
 2. **기준 고정**: 리팩토링은 현재 동작을 고정하는 특성 테스트, 버그 수정은 버그 때문에 실패하는 재현 테스트, 기능 개발은 승인된 스펙과 요구사항 테스트를 먼저 커밋한다. 이후 이 테스트는 바꾸지 않는다.
 3. **구현과 검증**: 구현을 맡은 AI의 보고를 그대로 믿지 않고, 작업을 지휘하는 AI가 빌드와 테스트를 직접 실행해 통과 여부와 테스트 수를 확인한다.
-4. **리뷰**: 구조, 이벤트, 스키마, 인프라 리뷰어(Claude)가 먼저 보고, 다른 모델(Gemini)이 한 번 더 본다. 차단 지적이 있으면 구현으로 돌아가며, 수정 요청은 최대 2회다.
+4. **리뷰**: 구조, 이벤트, 스키마, 인프라 리뷰어가 먼저 보고, 다른 계열 모델(예: Gemini, Claude, Codex)이 한 번 더 본다. 차단 지적이 있으면 구현으로 돌아가며, 수정 요청은 최대 2회다.
 5. **PR**: PR 본문과 문서는 Gemini로 문장을 교정한 뒤 올린다. 머지는 사람이 한다.
 
 작업마다 진행 상황을 `docs/ai-system/tasks/<이슈번호>.md`에 기록하므로, 세션이 끊기거나 다른 사람이 이어받아도 이 파일부터 읽으면 된다.
@@ -41,10 +41,10 @@ flowchart LR
 
 | 구분 | 무엇 | 위치 |
 |---|---|---|
-| 규칙 | 빌드 명령, 계층 규칙, 금지 사항, 문서 작성 규칙. AI가 작업을 시작할 때 자동으로 읽는다 | `CLAUDE.md`(루트, 서비스별, `infra/`) |
-| 스킬 | 작업 종류별 절차를 실행하는 명령(`/triage`, `/bugfix` 등) | `.claude/skills/` |
-| 에이전트 | 일을 나눠 맡는 AI. 탐색(Haiku), 테스트 작성과 구현(Sonnet), 리뷰(Opus) | `.claude/agents/` |
-| 안전장치(hook) | AI가 하면 안 되는 명령을 실행 직전에 막고, 작업을 끝낼 때 컴파일을 확인한다 | `.claude/hooks/` |
+| 규칙 | 빌드 명령, 계층 규칙, 금지 사항, 문서 작성 규칙. Claude Code, Antigravity, Codex 등 AI가 작업을 시작할 때 자동으로 읽는다 | `AGENTS.md`(루트, 서비스별, `infra/`) |
+| 스킬 | 작업 종류별 절차를 실행하는 명령(`/triage`, `/bugfix` 등). Claude Code용 `.claude/skills` 심볼릭 링크를 함께 둔다 | `.agents/skills/` |
+| 에이전트 역할 | 일을 나눠 맡는 역할 체크리스트(탐색, 테스트 작성, 구현, 리뷰). Claude Code용 `.claude/agents` 심볼릭 링크를 함께 둔다 | `.agents/agents/` |
+| 안전장치(hook) | AI가 하면 안 되는 명령을 실행 직전에 막고, 작업을 끝낼 때 컴파일을 확인한다. Antigravity(`.agents/hooks.json`)와 Claude Code(`.claude/settings.json`)가 같은 스크립트를 자동 실행하며, hook을 쓰지 않는 에이전트는 규칙을 직접 준수한다 | `.agents/hooks/` |
 | 다른 모델 교차 확인 | Gemini(Antigravity CLI)로 문서 문장을 교정하고 코드를 2차 리뷰한다. 로컬에서만 동작한다 | `scripts/ai/doc-review.py`, `code-review.py` |
 | 계층 규칙 검사 | `application`이 `presentation`에 의존하는 등 새 위반이 생기면 테스트가 실패한다. 기존 위반 34개 클래스는 동결해 두었다 | 서비스별 `LayerArchitectureTest` |
 | 자동화 | 매주 지표와 바뀐 코드 점검 결과를 리포트 이슈로 남기고, 이슈에서 `@claude`를 부르면 분류부터 시작한다 | `.github/workflows/ai-weekly.yml`, `claude.yml` |
@@ -62,7 +62,7 @@ flowchart LR
 
 ## AI가 할 수 없는 일
 
-아래 일은 hook과 CI 설정이 실행 직전에 막는다. 막히면 AI는 우회하지 않고 사유를 보고한다.
+아래 일은 금지 규칙으로 정해져 있다. Claude Code(`.claude/settings.json`)와 Antigravity(`.agents/hooks.json`)에서는 공통 hook(`.agents/hooks/`)과 CI 설정이 해당 작업을 실행 직전에 막고, hook이 자동 실행되지 않는 에이전트는 같은 규칙을 직접 지킨다. 규칙에 막히면 우회하지 않고 사유를 보고한다.
 
 - PR 머지와 승인, 스펙 승인 라벨 부착
 - `dev`, `main`에 직접 push, 강제 push, 원격 브랜치 삭제, `origin` 외 저장소로 push

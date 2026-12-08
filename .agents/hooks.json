@@ -1,0 +1,39 @@
+{
+  "guard-bash": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/guard_bash.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "guard-files": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|edit_file|write_file|view_file|replace_file_content|multi_replace_file_content|write_to_file|grep_search",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/guard_files.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "verify-compile": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/verify_compile.py",
+        "timeout": 600
+      }
+    ]
+  }
+}

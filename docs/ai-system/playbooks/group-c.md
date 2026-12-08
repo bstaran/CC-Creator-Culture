@@ -5,7 +5,7 @@ worktree, 상태 파일, 리뷰 횟수, PR 규칙은 [group-a.md](group-a.md)를
 
 ## AI가 하는 일과 하지 않는 일
 
-| AI가 한다 | AI가 하지 않는다(hooks로 차단) |
+| AI가 한다 | AI가 하지 않는다(Claude Code, Antigravity에서는 hooks로 차단, 그 외 에이전트도 직접 준수) |
 |---|---|
 | Terraform, 워크플로우, 스크립트, compose 변경 초안 | `terraform plan/apply/destroy/import/state` |
 | `scripts/ai/tf-check.sh`(fmt, init -backend=false, validate, test) | 클라우드 CLI 쓰기 명령(`aws`, `oci`의 조회 외 명령) |
@@ -49,7 +49,7 @@ python3 scripts/ai/perf-compare.py baseline <시나리오>   # 변경 전 코드
 python3 scripts/ai/perf-compare.py compare  <시나리오>   # 변경 후 코드에서(기본 3회 중앙값, p95 +10%, 실패율 +1%p)
 scripts/ai/stack-down.sh
 ```
-- 기준선 측정과 비교는 **같은 PC, 같은 스택 구성**에서 진행한다. 기준선은 `.ai-cache/perf/`에 저장되지만 커밋하지는 않는다.
+- 기준선 측정과 비교는 **같은 PC, 같은 스택 구성**에서 진행한다. 로컬 전체 스택과 `perf-compare.py`는 포트 충돌과 자원 경합을 막기 위해 한 번에 worktree 1개에서만 실행한다. 기준선은 `.ai-cache/perf/`에 저장되지만 커밋하지는 않는다.
 - 측정 결과 표를 상태 파일과 PR 본문에 그대로 붙인다.
 - 개선 작업이라면 원인 분석 근거(쿼리 수, 로그, 지표)를 함께 남긴다. 코드를 변경할 때는 그룹 A 절차(기존 테스트 통과, arch-reviewer)도 따른다.
 

@@ -144,7 +144,10 @@ class TargetTest(unittest.TestCase):
         self.assertTrue(dr.is_target("README.md"))
 
     def test_aiInstructionsAreExcluded(self):
+        self.assertFalse(dr.is_target(".agents/skills/spec/SKILL.md"))
         self.assertFalse(dr.is_target(".claude/skills/spec/SKILL.md"))
+        self.assertFalse(dr.is_target("AGENTS.md"))
+        self.assertFalse(dr.is_target("apps/order-service/AGENTS.md"))
         self.assertFalse(dr.is_target("CLAUDE.md"))
         self.assertFalse(dr.is_target("apps/order-service/CLAUDE.md"))
         self.assertFalse(dr.is_target("scripts/ai/prompts/doc-review.md"))

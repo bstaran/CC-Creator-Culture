@@ -1,12 +1,12 @@
 # AI 작업 사용 방법
 
-AI(Claude Code)에게 일을 맡기는 방법을 상황별로 정리했다. 이 체계가 무엇이고 왜 이렇게 동작하는지는 [README.md](README.md)를 먼저 읽는다.
+AI 에이전트(Claude Code, Antigravity, Codex 등)에게 일을 맡기는 방법을 상황별로 정리했다. 이 체계가 무엇이고 왜 이렇게 동작하는지는 [README.md](README.md)를 먼저 읽는다.
 
 ## 처음 한 번 준비
 
 | 준비 | 이유 |
 |---|---|
-| 레포 루트에서 Claude Code 실행 | AI가 `CLAUDE.md`를 읽어 빌드 명령, 규칙, 금지 사항을 알고 시작한다 |
+| 레포 루트 또는 Orca worktree에서 AI 에이전트 실행 | AI가 `AGENTS.md`와 `.agents/skills/`를 읽어 빌드 명령, 규칙, 금지 사항, 작업 절차를 알고 시작한다 |
 | JDK 21(`java`가 PATH에 없으면 `JAVA_HOME` 지정) | 빌드, 테스트, 작업 종료 시 컴파일 확인에 쓴다 |
 | `python3` | 안전장치(hook)와 보조 스크립트가 Python으로 작성되어 있다 |
 | Docker | 서비스 통합 테스트(Testcontainers)와 로컬 전체 스택에 필요하다. 없으면 통합 테스트를 건너뛴다 |
@@ -57,7 +57,7 @@ AI는 사람이 고르기 전에는 이슈, 브랜치, 라벨을 만들지 않�
 
 ## 문서를 쓸 때
 
-PR 본문, 이슈 본문, `docs/` 문서는 `CLAUDE.md`의 "문서 작성" 규칙을 따르고, PR을 만들기 직전에 `/doc-review`로 문장을 교정한다. AI가 PR을 만들 때는 이 단계를 자동으로 거치며, 교정하지 않은 문서가 있으면 PR 생성이 막힌다.
+PR 본문, 이슈 본문, `docs/` 문서는 `AGENTS.md`의 "문서 작성" 규칙을 따르고, PR을 만들기 직전에 `/doc-review`로 문장을 교정한다. Claude Code와 Antigravity에서는 교정하지 않은 문서가 있으면 공통 hook이 PR 생성을 막고, hook이 자동 실행되지 않는 에이전트는 `python3 scripts/ai/doc-review.py --check-pr --body-file <PR 본문 파일>`로 직접 확인한다.
 
 ```text
 /doc-review                      # 브랜치에서 바뀐 문서
@@ -74,8 +74,9 @@ PR 본문, 이슈 본문, `docs/` 문서는 `CLAUDE.md`의 "문서 작성" 규�
 
 ## 작업 중 알아 둘 것
 
-- **차단 메시지가 나오면**: AI가 하면 안 되는 일(머지, `dev`/`main` push, 비밀 값 접근, `terraform apply` 등)을 hook이 막은 것이다. 규칙을 우회하지 말고 사유를 확인한다. 꼭 필요한 작업이 막힌다면 `.claude/hooks/`를 고치는 PR을 올린다.
-- **작업을 끝낼 때 기다리는 시간**: 커밋하지 않은 Java 변경사항이 있으면 끝내기 전에 컴파일과 포맷 검사가 자동으로 실행된다(같은 내용은 다시 실행하지 않는다).
+- **차단 메시지와 에이전트별 안전장치**: Claude Code(`.claude/settings.json`)와 Antigravity(`.agents/hooks.json`)에서는 공통 hook(`.agents/hooks/`)이 금지 명령(머지, `dev`/`main` push, 비밀 값 접근, `terraform apply` 등)을 실행 직전에 막는다. 규칙을 우회하지 말고 사유를 확인한다. Codex 등 프로젝트 hook이 자동 실행되지 않는 에이전트는 `AGENTS.md`의 금지 규칙을 직접 지키고, 작업 마무리 검증(`spotlessCheck`, `build`, `doc-review.py --check-pr`)도 직접 실행한다.
+- **Orca worktree에서 작업할 때**: 이미 Orca가 만든 worktree 안에서 에이전트를 띄웠다면 중첩 worktree를 새로 만들지 않고 현재 worktree를 그대로 쓴다. 별도 격리가 필요하면 `orca worktree create`로 새 worktree를 만든다. 코드 수정, 단위 테스트, 빌드, 리뷰는 여러 worktree에서 동시에 진행할 수 있다. 반면 로컬 전체 스택(`stack-up.sh`)과 성능 측정(`perf-compare.py`)은 Compose 프로젝트명과 포트를 공유하므로 한 번에 worktree 1개에서만 실행한다. worktree에 `.env`가 없으면 메인 저장소 루트의 `.env`를 자동으로 찾아 쓴다.
+- **작업을 끝낼 때 기다리는 시간**: Claude Code와 Antigravity에서는 커밋하지 않은 Java 변경사항이 있으면 끝내기 전에 컴파일과 포맷 검사가 자동으로 실행된다(같은 내용은 다시 실행하지 않는다). hook이 자동 실행되지 않는 에이전트는 마무리 전에 `./gradlew :<모듈>:spotlessCheck`와 컴파일/테스트를 직접 확인한다.
 - **세션이 끊겼을 때**: 상태 파일(`docs/ai-system/tasks/<이슈번호>.md`)이 있으면 같은 명령(`/bugfix #번호` 등)을 다시 실행해 이어 간다.
 - **머지**: 항상 사람이 한다. AI가 만든 PR도 사람이 만든 PR과 같은 기준으로 리뷰한다.
 

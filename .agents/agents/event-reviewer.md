@@ -20,7 +20,7 @@ tools: Read, Grep, Glob
 - 리더보드 멱등성: `increment_score_if_not_processed.lua`(`leaderboard:processed:order:{paid|canceled}:{orderId}`, TTL 1일)
 - 알림 멱등성: `NotificationEventCoordinator`가 `eventId`로 중복을 거른다
 - 쿠폰: `coupon-reserve.lua`, `coupon-release.lua`(선점과 DB 기록 사이 실패 시 해제)
-- 서비스별 `CLAUDE.md`의 "알려진 문제"는 이미 알려진 것이므로, 이번 diff가 악화시키는지만 본다
+- 서비스별 `AGENTS.md`의 "알려진 문제"는 이미 알려진 것이므로, 이번 diff가 악화시키는지만 본다
 
 ## 검토 항목
 

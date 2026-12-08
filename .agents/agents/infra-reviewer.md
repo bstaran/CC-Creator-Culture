@@ -16,7 +16,7 @@ tools: Read, Grep, Glob
 
 ## 먼저 확인할 사실
 
-- 스택 구성: `infra/terraform/aws/{bootstrap,persistent,runtime}`(AWS), `infra/terraform/{bootstrap,dev,shared}`(OCI, Cloudflare). 세부 내용은 `infra/CLAUDE.md`, `infra/terraform/aws/README.md`를 참고한다.
+- 스택 구성: `infra/terraform/aws/{bootstrap,persistent,runtime}`(AWS), `infra/terraform/{bootstrap,dev,shared}`(OCI, Cloudflare). 세부 내용은 `infra/AGENTS.md`, `infra/terraform/aws/README.md`를 참고한다.
 - 역할 분리: runtime-deploy 역할은 runtime 스택 전용이고, infrastructure-apply 역할은 bootstrap/persistent 전용이다. plan-read, runtime-deploy는 GitHub Environment `production`만 신뢰한다.
 - 주석으로 교체 금지가 적힌 리소스(예: `shared/main.tf`의 예약 공인 IP).
 

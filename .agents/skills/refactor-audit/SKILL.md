@@ -17,7 +17,7 @@ argument-hint: "[user-service|product-service|order-service|common|gateway] | --
 - 열린 이슈: `gh issue list --repo <origin 저장소> --state open --label "type: refactor" --limit 100` (`type: bug`도 같이)
 - 기준선: `docs/ai-system/metrics.md`(커버리지 낮은 영역, 건너뛴 테스트, 동결된 계층 위반)
 - 동결 위반 목록: `apps/<서비스>/src/test/resources/archunit_store/`
-- 알려진 문제: 각 서비스 `CLAUDE.md`, `docs/architecture.md`
+- 알려진 문제: 각 서비스 `AGENTS.md`, `docs/architecture.md`
 
 ## 2. 팬아웃 진단(병렬)
 

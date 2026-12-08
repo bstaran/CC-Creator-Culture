@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""guard_bash.py, guard_files.py 회귀 테스트. hook을 고치면 실행한다.
+"""guard_bash.py, guard_files.py, verify_compile.py 회귀 테스트. hook을 고치면 실행한다.
 
-    python3 .claude/hooks/test_guards.py
+    python3 .agents/hooks/test_guards.py
 
-기대 종료 코드: 2 = 차단, 0 = 허용.
+기대 결과:
+- Claude Code 형식: exit 2 = 차단, exit 0 = 허용.
+- Antigravity 형식: exit 0 + stdout JSON `{"decision": "deny", ...}` = 차단, `{"decision": "allow"}` = 허용.
 """
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -136,34 +140,117 @@ FILE_CASES = [
 ]
 
 
-def run(script: str, payload: dict, skip_doc_check: bool = True) -> int:
+AGY_FILE_CASES = [
+    ("read_file", "Path", ".env", "deny"),
+    ("view_file", "AbsolutePath", "infra/terraform/dev/terraform.tfvars", "deny"),
+    ("grep_search", "SearchPath", "infra/terraform/aws/runtime/backend.hcl", "deny"),
+    ("read_file", "Path", ".env.example", "pass"),
+    ("edit_file", "Path", "apps/order-service/src/main/resources/db/migration/V1__order_schema.sql", "deny"),
+    ("replace_file_content", "TargetFile", "apps/order-service/src/main/resources/db/migration/V1__order_schema.sql", "deny"),
+    ("write_to_file", "TargetFile", "apps/order-service/src/main/resources/db/migration/V99__new.sql", "pass"),
+    ("read_file", "Path", "apps/order-service/src/main/resources/db/migration/V1__order_schema.sql", "pass"),
+]
+
+
+def run_proc(script: str, payload: dict, skip_doc_check: bool = True, cwd: str = ROOT, extra_env: dict | None = None):
     env = dict(os.environ)
     if skip_doc_check:
         env["CC_SKIP_DOC_REVIEW_CHECK"] = "1"   # 일반 케이스는 저장소의 교정 상태와 무관하게 판정
     else:
         env.pop("CC_SKIP_DOC_REVIEW_CHECK", None)
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run([sys.executable, os.path.join(HOOKS, script)], input=json.dumps(payload),
-                          capture_output=True, text=True, cwd=ROOT, env=env).returncode
+                          capture_output=True, text=True, cwd=cwd, env=env)
+
+
+def run(script: str, payload: dict, skip_doc_check: bool = True) -> int:
+    return run_proc(script, payload, skip_doc_check=skip_doc_check).returncode
+
+
+def agy_outcome(proc) -> str:
+    if proc.returncode != 0:
+        return f"rc={proc.returncode}"
+    try:
+        out = json.loads(proc.stdout or "{}")
+    except json.JSONDecodeError:
+        return f"bad-json:{proc.stdout!r}"
+    if out.get("decision") == "deny" and out.get("reason"):
+        return "deny"
+    if out == {"decision": "allow"}:
+        return "pass"
+    return f"unexpected:{out!r}"
 
 
 def main() -> int:
     fails = 0
+    total = 0
+    agents_dir = os.path.dirname(HOOKS)
+
+    # 1. Claude Code 형식
     for cmd, expect in BASH_CASES:
+        total += 1
         rc = run("guard_bash.py", {"tool_name": "Bash", "tool_input": {"command": cmd}})
         if rc != expect:
             fails += 1
-            print(f"BAD rc={rc} expect={expect} | {cmd!r}")
+            print(f"BAD(claude) rc={rc} expect={expect} | {cmd!r}")
     for cmd, expect in DOC_CHECK_CASES:
+        total += 1
         rc = run("guard_bash.py", {"tool_name": "Bash", "tool_input": {"command": cmd}}, skip_doc_check=False)
         if rc != expect:
             fails += 1
-            print(f"BAD rc={rc} expect={expect} | {cmd!r}")
+            print(f"BAD(claude-doc) rc={rc} expect={expect} | {cmd!r}")
     for tool, path, expect in FILE_CASES:
+        total += 1
         rc = run("guard_files.py", {"tool_name": tool, "tool_input": {"file_path": os.path.join(ROOT, path)}})
         if rc != expect:
             fails += 1
-            print(f"BAD rc={rc} expect={expect} | {tool} {path}")
-    total = len(BASH_CASES) + len(DOC_CHECK_CASES) + len(FILE_CASES)
+            print(f"BAD(claude-file) rc={rc} expect={expect} | {tool} {path}")
+
+    # 2. Antigravity 형식(hooks.json과 동일하게 .agents/를 프로세스 cwd로 실행하고 payload.cwd로 레포 루트 전달)
+    for cmd, expect_rc in BASH_CASES:
+        total += 1
+        expect = "deny" if expect_rc == 2 else "pass"
+        payload = {"hookEventName": "PreToolUse", "cwd": ROOT,
+                   "toolCall": {"id": "t1", "name": "run_command", "args": {"CommandLine": cmd}}}
+        got = agy_outcome(run_proc("guard_bash.py", payload, cwd=agents_dir))
+        if got != expect:
+            fails += 1
+            print(f"BAD(agy) got={got} expect={expect} | {cmd!r}")
+    for cmd, expect_rc in DOC_CHECK_CASES:
+        total += 1
+        expect = "deny" if expect_rc == 2 else "pass"
+        payload = {"hookEventName": "PreToolUse", "cwd": ROOT,
+                   "toolCall": {"id": "t1", "name": "run_command", "args": {"CommandLine": cmd}}}
+        got = agy_outcome(run_proc("guard_bash.py", payload, skip_doc_check=False, cwd=agents_dir))
+        if got != expect:
+            fails += 1
+            print(f"BAD(agy-doc) got={got} expect={expect} | {cmd!r}")
+    for tool, key, path, expect in AGY_FILE_CASES:
+        total += 1
+        # 상대 경로와 절대 경로 모두 테스트
+        val = path if key == "Path" and not path.startswith(".") else os.path.join(ROOT, path)
+        payload = {"hookEventName": "PreToolUse", "cwd": ROOT,
+                   "toolCall": {"id": "t1", "name": tool, "args": {key: val}}}
+        got = agy_outcome(run_proc("guard_files.py", payload, cwd=agents_dir))
+        if got != expect:
+            fails += 1
+            print(f"BAD(agy-file) got={got} expect={expect} | {tool} {path}")
+
+    # 3. verify_compile.py Stop hook 기본 형식 확인(Antigravity)
+    for reason in ("USER_CANCELED", "NO_TOOL_CALL"):
+        total += 1
+        extra = {"CC_SKIP_VERIFY": "1"} if reason == "NO_TOOL_CALL" else None
+        payload = {"hookEventName": "Stop", "cwd": ROOT, "terminationReason": reason, "continuationActive": False}
+        proc = run_proc("verify_compile.py", payload, cwd=agents_dir, extra_env=extra)
+        try:
+            out = json.loads(proc.stdout or "{}")
+        except json.JSONDecodeError:
+            out = None
+        if proc.returncode != 0 or not isinstance(out, dict) or out.get("decision") != "allow":
+            fails += 1
+            print(f"BAD(agy-stop) rc={proc.returncode} out={proc.stdout!r} | {reason}")
+
     print(f"{total - fails}/{total} 통과")
     return 1 if fails else 0
 

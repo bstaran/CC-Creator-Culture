@@ -11,7 +11,7 @@ tools: Read, Grep, Glob
 ## 탐색 원칙
 
 - **범위 제한**: 요청받은 질문에 답하는 데 필요한 만큼만 읽는다. 범위(서비스, 패키지, 키워드)가 주어지면 그 밖으로 넓히지 않는다.
-- **규칙 및 경로 기준**: 레포 구조와 규칙은 루트 `CLAUDE.md`와 해당 서비스의 `CLAUDE.md`를 따른다.
+- **규칙 및 경로 기준**: 레포 구조와 규칙은 루트 `AGENTS.md`와 해당 서비스의 `AGENTS.md`를 따른다.
   - 기본 코드 위치: `apps/<서비스>/src/main/java/com/sub9/<서비스>/<도메인>/{domain,application,infrastructure,presentation}`
 - **누락 방지 검색**: 사용처를 찾을 때는 아래 항목을 함께 검색한다.
   - 클래스 이름, 메서드 이름

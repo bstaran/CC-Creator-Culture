@@ -1,6 +1,6 @@
 # order-service
 
-장바구니(`cart`), 주문(`order`), 결제(`payment`), 쿠폰(`coupon`). 루트 `CLAUDE.md` 규칙을 먼저 따른다.
+장바구니(`cart`), 주문(`order`), 결제(`payment`), 쿠폰(`coupon`). 루트 `AGENTS.md` 규칙을 먼저 따른다.
 
 ## 테스트
 

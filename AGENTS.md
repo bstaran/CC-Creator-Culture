@@ -1,7 +1,7 @@
-# CLAUDE.md
+# AGENTS.md
 
 크리에이터 커머스 MSA(`cc-service`). Java 21, Spring Boot 4.1.1, Spring Cloud 2025.1.2, Gradle 멀티모듈 프로젝트다.
-전체 구조와 요청 흐름은 `docs/architecture.md`, AI 작업 체계는 `docs/ai-system/README.md`(소개), `guide.md`(사용 방법), `plan.md`(설계와 결정 기록)를 참고한다.
+Claude Code, Antigravity(Gemini), Codex 등 이 저장소에서 동작하는 모든 AI 에이전트가 공통으로 따르는 규칙이다. 전체 구조와 요청 흐름은 `docs/architecture.md`, AI 작업 체계는 `docs/ai-system/README.md`(소개), `guide.md`(사용 방법), `plan.md`(설계와 결정 기록)를 참고한다.
 
 ## 모듈
 
@@ -34,8 +34,9 @@ scripts/ai/stack-up.sh && scripts/ai/smoke-gateway.sh; scripts/ai/stack-down.sh 
 - 포맷은 기본 규칙(미사용 import 제거, 줄 끝 공백 제거, 파일 끝 개행)만 검사한다. 들여쓰기와 import 순서는 강제하지 않으므로, 파일을 고칠 때 그 파일의 기존 스타일을 따른다. 포맷 검사는 `build`에 포함되지 않고 모듈 CI에서 따로 실행한다.
 - 모듈 경로는 `:apps:<서비스>`, `:infra:<모듈>`, `:libs:common`이다. 변경한 모듈을 검증하고, `libs/common`을 수정했다면 이에 의존하는 서비스도 모두 검증한다.
 - 테스트 로그가 길다(`show-sql`). 실행 결과는 종료 코드와 `<모듈>/build/reports/tests/test/index.html`로 확인한다.
-- 테스트 프로필과 DB 구성은 서비스마다 다르다(서비스별 `CLAUDE.md` 참고). Docker가 없으면 `product-service` 통합 테스트는 실패하고, `disabledWithoutDocker = true`가 붙은 테스트는 실패하지 않고 건너뛴다. 통합 테스트 통과를 근거로 삼을 때는 건너뛴 테스트가 없는지 `build/test-results`에서 확인한다.
+- 테스트 프로필과 DB 구성은 서비스마다 다르다(서비스별 `AGENTS.md` 참고). Docker가 없으면 `product-service` 통합 테스트는 실패하고, `disabledWithoutDocker = true`가 붙은 테스트는 실패하지 않고 건너뛴다. 통합 테스트 통과를 근거로 삼을 때는 건너뛴 테스트가 없는지 `build/test-results`에서 확인한다.
 - 로컬 전체 스택은 README의 `docker compose ... up` 명령으로 실행한다. 도메인 서비스(`user-service`, `product-service`, `order-service`)는 포트를 직접 노출하지 않으며 게이트웨이(`127.0.0.1:8080`)를 통해서만 접근할 수 있다.
+- 로컬 전체 스택(`stack-up.sh`)과 성능 측정(`perf-compare.py`)은 Compose 프로젝트명과 호스트 포트를 공유하므로 한 번에 worktree 1개에서만 실행한다(코드 수정, 단위 테스트, 빌드, 리뷰는 여러 worktree에서 병렬 실행 가능). worktree에 `.env`가 없으면 `stack-up.sh`와 `stack-down.sh`가 메인 저장소 루트의 `.env`를 자동으로 찾아 넘긴다.
 
 ## 코드 구조 규칙
 
@@ -85,11 +86,13 @@ PR 본문, 이슈 본문, `docs/`, 상태 파일처럼 사람이 읽는 글에 �
   - **B(기준을 만들어야 함)**: 기능 개발, 조사/문서. 기능 개발은 승인된 스펙과 요구사항 테스트 없이 구현을 시작하지 않는다.
   - **C(실행 환경에서 확인)**: 인프라/배포, 성능. plan 생성과 측정까지만 수행한다.
 - 진행 상태(확인한 내용과 남은 작업)는 `docs/ai-system/tasks/<이슈번호>.md`에 기록한다.
+- 스킬과 역할 지침 원본은 `.agents/skills/`와 `.agents/agents/`에 두고, `.claude/skills`와 `.claude/agents`는 호환용 심볼릭 링크로 연결한다. Claude Code는 `.claude/agents/`를 서브에이전트로 자동 로드하고, 다른 에이전트는 `.agents/agents/`의 역할 체크리스트를 참고해 자신의 서브에이전트나 Orca 워커에 위임하거나 순서대로 수행한다.
 - 같은 방법으로 2회 실패하면 멈추고 상황을 보고한다.
 
 ## Git
 
 - 브랜치: `feature/`, `fix/`, `refactor/`, `chore/`, `docs/` 접두사를 쓴다. PR 대상은 `dev`다.
+- worktree: 이미 격리된 작업 worktree(예: Orca worktree, `dev`/`main`이 아닌 브랜치)에서 실행 중이면 중첩 worktree를 새로 만들지 않고 현재 worktree를 그대로 쓴다. Orca가 자동 생성한 임시 브랜치에서 새 이슈 작업을 시작할 때는 커밋 전에 `git branch -m`으로 규칙에 맞는 브랜치 이름으로 맞춘다. 별도 worktree가 필요하면 Orca 환경에서는 `orca worktree create`를, 일반 로컬/CI 환경에서는 `git worktree add --no-track .worktrees/<이슈번호> ...`를 쓴다(상세 절차는 `docs/ai-system/playbooks/group-a.md` 2장).
 - 커밋: `type(scope): 한국어 요약` 형식이다(예: `fix(order): 내부 API 인증 헤더 검사 제외`). scope는 모듈이나 도메인(`order`, `product`, `user`, `common`, `infra`, `ci`, `config`)을 쓴다.
 - PR 본문은 `.github/pull_request_template.md` 양식을 채운다. 테스트 항목에는 실제 실행한 명령과 결과를 적는다.
 - PR 라벨: 연결된 이슈의 트랙 라벨(`type: ...`)을 그대로 붙인다. AI 작업 체계(스킬, 에이전트, hooks, 절차) 변경에는 `area: ai-system`을 붙인다. AI가 만든 PR에는 `ai: generated`를 함께 붙인다.
@@ -101,13 +104,21 @@ PR 본문, 이슈 본문, `docs/`, 상태 파일처럼 사람이 읽는 글에 �
 - `origin` 외 원격에 push, 다른 레포에 PR 생성, `dev`/`main`에 직접 push
 - 테스트 통과를 위한 테스트 삭제 또는 `@Disabled` 처리, 검증 단계 건너뛰기(`-x test` 등)
 
-## 자동 검사(hooks)
+## 자동 검사(hooks)과 에이전트별 적용
 
-`.claude/settings.json`의 hooks가 위 규칙 일부를 강제한다(스크립트: `.claude/hooks/`, python3 필요).
+차단과 컴파일 검증 스크립트 원본은 `.agents/hooks/`에 1세트로 두고(python3 3.9+ 필요), 에이전트별 설정 파일이 같은 스크립트를 호출한다.
+
+- **Claude Code**: `.claude/settings.json`에서 자동 실행
+- **Antigravity**: `.agents/hooks.json`에서 자동 실행
+- **Codex 등 프로젝트 hook을 자동 실행하지 않는 에이전트**: 아래 금지 사항과 작업 마무리 검증(`spotlessCheck`, `compileJava`, `compileTestJava`), PR 생성 전 문서 교정 확인(`python3 scripts/ai/doc-review.py --check-pr --body-file <PR 본문 파일>`)을 직접 실행한다.
+
+공통 hook 스크립트 동작:
 
 - `guard_bash.py`: terraform plan/apply/destroy/state 등, 워크플로우 수동 실행, 클라우드 CLI 쓰기 명령(`aws`, `oci`는 조회만 허용), 이미지 push, `origin` 외 push, `dev`/`main` push, force push, `.env` 접근, `-x test`, PR 머지와 승인, `spec: approved` 라벨 부착을 차단한다. push는 force 변형(`+refspec`, `-uf`)과 `--mirror`, `--all`, 원격 브랜치 삭제도 막고, `git remote` 변경과 명령 실행이 가능한 git 설정(`alias.` 등)도 막는다.
 - `guard_files.py`: 비밀 값 파일(`.env`, `*.tfvars`, `backend.hcl`, `*.tfstate`) 읽기와 수정, 기존 Flyway 마이그레이션 수정을 차단한다.
-- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 브랜치에서 바뀐 사람이 읽는 문서(`.claude/`, `CLAUDE.md` 제외)와 PR 본문(`--body-file`)에 `/doc-review` 교정 기록이 있는지 확인하고, 없으면 차단한다.
+- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 브랜치에서 바뀐 사람이 읽는 문서(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외)와 PR 본문(`--body-file`)에 `/doc-review` 교정 기록이 있는지 확인하고, 없으면 차단한다.
 - `verify_compile.py`(Stop): 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷 검사(`spotlessCheck`)와 컴파일을 실행하고, 실패하면 작업을 끝내지 못하게 한다. 같은 내용은 다시 실행하지 않는다. `CC_SKIP_VERIFY=1`로 끌 수 있다.
 
-hook을 고치면 `python3 .claude/hooks/test_guards.py`(차단/허용 회귀 테스트)를 실행한다. 문서 교정 스크립트를 고치면 `python3 scripts/ai/test_doc_review.py`, 주간 지표 스크립트를 고치면 `python3 scripts/ai/test_weekly_metrics.py`, 코드 리뷰 스크립트를 고치면 `python3 scripts/ai/test_code_review.py`를 실행한다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.
+마지막 보호 경계는 GitHub의 `dev`, `main` 브랜치 보호 설정이다.
+
+hook을 고치면 `python3 .agents/hooks/test_guards.py`(Claude Code, Antigravity 양쪽 형식 회귀 테스트)를 실행한다. 문서 교정 스크립트를 고치면 `python3 scripts/ai/test_doc_review.py`, 주간 지표 스크립트를 고치면 `python3 scripts/ai/test_weekly_metrics.py`, 코드 리뷰 스크립트를 고치면 `python3 scripts/ai/test_code_review.py`를 실행한다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.

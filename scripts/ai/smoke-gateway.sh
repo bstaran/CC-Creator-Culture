@@ -36,8 +36,11 @@ if [[ "$code" == 000 ]]; then
 fi
 
 # 라우트 파일의 Path 접두어(** 제거)
-mapfile -t prefixes < <(grep -oE 'Path=[^[:space:]]+' "$routes_file" | sed 's/^Path=//' | tr ',' '\n' | sed 's#/\*\*$##' | sort -u)
-for prefix in "${prefixes[@]}"; do
+prefixes=()
+while IFS= read -r line; do
+  [[ -n "$line" ]] && prefixes+=("$line")
+done < <(grep -oE 'Path=[^[:space:]]+' "$routes_file" | sed 's/^Path=//' | tr ',' '\n' | sed 's#/\*\*$##' | sort -u)
+for prefix in ${prefixes[@]+"${prefixes[@]}"}; do
   code=$(request GET "$prefix")
   body=$(cat /tmp/smoke.$$.body 2>/dev/null)
   if [[ "$code" == 404 && "$body" != *errorCode* ]]; then

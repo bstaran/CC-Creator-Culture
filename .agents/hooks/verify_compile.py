@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Stop 검증 hook: 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈을 컴파일한다.
+"""Stop 검증 hook: 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷과 컴파일을 확인한다.
 
-- 변경 파일을 Gradle 모듈로 묶어 `compileJava compileTestJava`만 실행한다(테스트는 작업 스킬에서 돌린다).
+- 변경 파일을 Gradle 모듈로 묶어 `spotlessCheck compileJava compileTestJava`를 실행한다(테스트는 작업 스킬에서 돌린다).
 - 같은 변경 내용으로 이미 통과했다면 다시 돌리지 않는다(.git 안에 해시 저장).
-- 컴파일 실패 시 exit 2로 종료를 막고 오류를 Claude에게 돌려준다. 고친 뒤에도 실패하면 한 번만 더 막고, 그다음은 경고만 남긴다.
+- 실패 시 Claude Code는 exit 2, Antigravity는 `{"decision": "continue", "reason": ...}`로 종료를 막고 오류를 돌려준다. 고친 뒤에도 실패하면 한 번만 더 막고, 그다음은 경고만 남긴다.
 - JDK가 없거나 CC_SKIP_VERIFY=1이면 건너뛴다.
 """
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -24,10 +26,19 @@ MODULE_DIRS = {
     "libs/common/": ":libs:common",
 }
 ROOT_BUILD_FILES = {"build.gradle", "settings.gradle", "gradle/wrapper/gradle-wrapper.properties"}
+AGY_MODE = False
+AGY_SKIP_REASONS = {"USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED"}
 
 
-def notice(msg: str) -> None:
-    print(json.dumps({"systemMessage": f"[verify-compile] {msg}"}, ensure_ascii=False))
+def allow_stop(msg: str | None = None) -> None:
+    if AGY_MODE:
+        out = {"decision": "allow"}
+        if msg:
+            out["reason"] = f"[verify-compile] {msg}"
+        print(json.dumps(out, ensure_ascii=False))
+        sys.exit(0)
+    if msg:
+        print(json.dumps({"systemMessage": f"[verify-compile] {msg}"}, ensure_ascii=False))
     sys.exit(0)
 
 
@@ -80,34 +91,41 @@ def java_available() -> bool:
 
 
 def main() -> None:
+    global AGY_MODE
     try:
         payload = json.load(sys.stdin)
     except Exception:
         payload = {}
+    AGY_MODE = any(k in payload for k in ("hookEventName", "continuationActive", "terminationReason"))
     if os.environ.get("CC_SKIP_VERIFY") == "1":
-        sys.exit(0)
+        allow_stop()
+    if AGY_MODE and payload.get("terminationReason") in AGY_SKIP_REASONS:
+        allow_stop()
+
+    if payload.get("cwd") and os.path.isdir(payload["cwd"]):
+        os.chdir(payload["cwd"])
 
     root = git("rev-parse", "--show-toplevel").strip()
     if not root:
-        sys.exit(0)
+        allow_stop()
     os.chdir(root)
 
     files = [f for f in changed_files() if f.endswith(".java") or f.endswith(".gradle") or f in ROOT_BUILD_FILES]
     mods = modules_for(files)
     if not mods:
-        sys.exit(0)
+        allow_stop()
 
-    state_file = os.path.join(git("rev-parse", "--git-dir").strip(), "claude-verify-compile")
+    state_file = os.path.join(git("rev-parse", "--git-dir").strip(), "ai-verify-compile")
     fp = fingerprint(files)
     try:
         with open(state_file) as fh:
             if fh.read().strip() == fp:
-                sys.exit(0)
+                allow_stop()
     except OSError:
         pass
 
     if not java_available():
-        notice("JDK 21을 찾지 못해 컴파일 검증을 건너뛰었다. JAVA_HOME을 설정하면 다음부터 실행된다.")
+        allow_stop("JDK 21을 찾지 못해 컴파일 검증을 건너뛰었다. JAVA_HOME을 설정하면 다음부터 실행된다.")
 
     tasks = [t for m in mods for t in (f"{m}:spotlessCheck", f"{m}:compileJava", f"{m}:compileTestJava")]
     try:
@@ -116,12 +134,12 @@ def main() -> None:
             capture_output=True, text=True, timeout=540,
         )
     except subprocess.TimeoutExpired:
-        notice(f"컴파일 검증이 시간 안에 끝나지 않았다({', '.join(mods)}). 직접 확인이 필요하다.")
+        allow_stop(f"컴파일 검증이 시간 안에 끝나지 않았다({', '.join(mods)}). 직접 확인이 필요하다.")
 
     if result.returncode == 0:
         with open(state_file, "w") as fh:
             fh.write(fp)
-        sys.exit(0)
+        allow_stop()
 
     output = (result.stdout + result.stderr).strip()
     tail = "\n".join(output.splitlines()[-40:])
@@ -131,9 +149,14 @@ def main() -> None:
     else:
         kind = "컴파일 실패"
         hint = "고친 뒤 마무리한다."
-    if payload.get("stop_hook_active"):
-        notice(f"{kind}가 남아 있다({', '.join(mods)}). 사용자에게 상황을 보고할 것.\n{tail}")
-    print(f"[verify-compile] {kind}({', '.join(mods)}). {hint}\n{tail}", file=sys.stderr)
+    already_continued = bool(payload.get("continuationActive")) if AGY_MODE else bool(payload.get("stop_hook_active"))
+    if already_continued:
+        allow_stop(f"{kind}가 남아 있다({', '.join(mods)}). 사용자에게 상황을 보고할 것.\n{tail}")
+    msg = f"[verify-compile] {kind}({', '.join(mods)}). {hint}\n{tail}"
+    if AGY_MODE:
+        print(json.dumps({"decision": "continue", "reason": msg}, ensure_ascii=False))
+        sys.exit(0)
+    print(msg, file=sys.stderr)
     sys.exit(2)
 
 

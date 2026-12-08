@@ -10,7 +10,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 
 ## 작업 위치
 
-- **worktree 한정**: 오케스트레이터가 지정한 작업 디렉터리(worktree)에서만 파일을 만들고 고친다. 지정이 없으면 시작하지 말고 되묻는다.
+- **worktree 한정**: 오케스트레이터가 지정한 작업 디렉터리(Orca worktree 또는 생성한 git worktree)에서만 파일을 만들고 고친다. 지정이 없으면 시작하지 말고 되묻는다. 그 안에 중첩 worktree를 새로 만들지 않는다.
 - **테스트 영역 한정**: `src/test/**`만 수정한다. `src/main/**`은 읽기만 한다.
 
 ## 테스트 종류별 기준

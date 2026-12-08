@@ -107,7 +107,7 @@
 
 | 계층 | 역할 | 구성 요소 |
 |---|---|---|
-| ① 맥락 | AI가 매번 프로젝트를 다시 파악하지 않게 함 | `CLAUDE.md`(루트, 서비스별, infra), `docs/adr/`, `docs/architecture.md` |
+| ① 맥락 | AI가 매번 프로젝트를 다시 파악하지 않게 함 | `AGENTS.md`(루트, 서비스별, infra), `docs/adr/`, `docs/architecture.md` |
 | ② 검증 | AI가 결과를 스스로 확인하게 함 | ArchUnit, 특성/재현/요구사항/스키마 테스트, JaCoCo, Spotless, hooks, `scripts/ai/` 실행 스크립트 |
 | ③ 실행 | 반복 작업을 절차로 고정함 | `/triage`와 트랙별 skills, worktree |
 | ④ AI 운영 | 모델 선택, 작업 지휘, 상태 관리, 권한 제어, 자체 개선을 담당함 | 모델 라우팅, 오케스트레이션, 상태 파일, 에이전트별 권한, 개선 루프 |
@@ -115,11 +115,11 @@
 
 ### ① 맥락 계층
 
-- **루트 `CLAUDE.md`**: 빌드와 테스트 명령(`./gradlew :apps:order-service:test` 등), 모듈 구조, 계층 의존 규칙, 커밋과 PR 규칙, 트랙 분류 기준, 금지 사항
-- **`apps/*/CLAUDE.md`**: 도메인 용어, Kafka 토픽과 이벤트 스키마, Outbox 사용 방식, 주의해야 할 동시성 구간(쿠폰 Redis Lua, 리더보드 ZSET 등)
-- **`infra/CLAUDE.md`**: Terraform 구조, plan 실행만 허용하는 규칙, 배포 절차와 사람 승인 지점
+- **루트 `AGENTS.md`**: 빌드와 테스트 명령(`./gradlew :apps:order-service:test` 등), 모듈 구조, 계층 의존 규칙, 커밋과 PR 규칙, 트랙 분류 기준, 금지 사항
+- **`apps/*/AGENTS.md`**: 도메인 용어, Kafka 토픽과 이벤트 스키마, Outbox 사용 방식, 주의해야 할 동시성 구간(쿠폰 Redis Lua, 리더보드 ZSET 등)
+- **`infra/AGENTS.md`**: Terraform 구조, plan 실행만 허용하는 규칙, 배포 절차와 사람 승인 지점
 - **`docs/adr/`**: 이미 내린 결정을 짧게 기록해 AI가 끝난 논의를 다시 꺼내지 않게 한다.
-- CI 리뷰 워크플로우에 하드코딩된 리뷰 기준은 `CLAUDE.md`를 참조하도록 바꿔 규칙을 한 곳에서 관리한다.
+- CI 리뷰 워크플로우에 하드코딩된 리뷰 기준은 `AGENTS.md`를 참조하도록 바꿔 규칙을 한 곳에서 관리한다.
 
 ### ② 검증 계층
 
@@ -138,21 +138,21 @@
 ### ③ 실행 계층
 
 ```text
-CLAUDE.md
-apps/{user,product,order}-service/CLAUDE.md
-infra/CLAUDE.md
-.claude/
-├── settings.json              # 권한 허용 목록, hooks 등록
-├── hooks/                     # 컴파일, 테스트, 차단 스크립트
-├── agents/
-│   ├── explorer.md            # 공통 | Haiku/low | 읽기 전용
-│   ├── implementer.md         # 공통 | Sonnet/medium | worktree 내 쓰기
-│   ├── test-writer.md         # 공통 | Sonnet/medium
-│   ├── arch-reviewer.md       # 공통 | Opus/high | 읽기 전용
-│   ├── event-reviewer.md      # A, B | Opus/high | Kafka, Outbox, 트랜잭션
-│   ├── schema-reviewer.md     # B | Opus/high | API, 이벤트 스키마
-│   └── infra-reviewer.md      # C | Opus/high | Terraform, CI, 배포
-└── skills/
+AGENTS.md
+apps/{user,product,order}-service/AGENTS.md
+infra/AGENTS.md
+.agents/
+├── hooks.json                 # Antigravity hook 등록(.agents/hooks/*.py 호출)
+├── hooks/                     # 컴파일, 테스트, 차단 스크립트 원본(Claude Code, Antigravity 공용)
+├── agents/                    # 역할별 지침 원본(.claude/agents는 심볼릭 링크)
+│   ├── explorer.md            # 공통 | 읽기 전용(Claude Code: Haiku/low)
+│   ├── implementer.md         # 공통 | worktree 내 쓰기(Claude Code: Sonnet/medium)
+│   ├── test-writer.md         # 공통 | 테스트 작성(Claude Code: Sonnet/medium)
+│   ├── arch-reviewer.md       # 공통 | 읽기 전용(Claude Code: Opus/high)
+│   ├── event-reviewer.md      # A, B | Kafka, Outbox, 트랜잭션
+│   ├── schema-reviewer.md     # B | API, 이벤트 스키마
+│   └── infra-reviewer.md      # C | Terraform, CI, 배포
+└── skills/                    # 멀티 에이전트 공통 스킬(.claude/skills는 심볼릭 링크)
     ├── triage/                # 모든 작업의 입구 | 트랙 분류
     ├── refactor-audit/        # A | 서비스 진단 → 이슈
     ├── refactor-task/         # A | 리팩토링 1건
@@ -161,7 +161,13 @@ infra/CLAUDE.md
     ├── spec/                  # B | 기능 요구 → 스펙, 요구사항 테스트 초안
     ├── feature/               # B | 승인된 스펙 → 구현
     ├── infra-change/          # C | 변경 → plan → 리뷰
-    └── perf-check/            # C | k6 기준선 비교
+    ├── perf-check/            # C | k6 기준선 비교
+    ├── doc-review/            # 공통 | 문서 문장 교정
+    └── gemini-review/         # 공통 | 교차 모델 코드 리뷰
+.claude/
+├── settings.json              # Claude Code 권한 허용 목록, hooks 등록(.agents/hooks/*.py 호출)
+├── agents -> ../.agents/agents
+└── skills -> ../.agents/skills
 .github/ISSUE_TEMPLATE/
 ├── ai-request.md              # AI 작업 요청 양식
 └── spec.md                    # B | 스펙 승인 양식
@@ -285,9 +291,9 @@ flowchart TD
 
 ### 6.6 AI 시스템 자체의 개선 루프
 
-- **피드백 수집**: 리뷰에서 반려되거나 수정이 필요했던 사유를 트랙별로 분류하고, 반복되면 에이전트 지침이나 `CLAUDE.md`를 보강한다.
+- **피드백 수집**: 리뷰에서 반려되거나 수정이 필요했던 사유를 트랙별로 분류하고, 반복되면 에이전트 지침이나 `AGENTS.md`를 보강한다.
 - **기준 과제 세트**: 트랙마다 실제 작업 2~3건을 기준 과제로 정하고, 에이전트 정의를 바꿀 때마다 다시 실행해 결과가 나빠지지 않았는지 확인한다.
-- **정기 점검**: `/claude-api prompt-audit`으로 `CLAUDE.md`와 에이전트 정의의 낡거나 충돌하는 지침을 점검한다.
+- **정기 점검**: `AGENTS.md`와 에이전트 정의의 낡거나 충돌하는 지침을 정기적으로 점검한다.
 - **비용 추적**: 트랙별로 작업 1건당 사용량을 확인해 모델 배치를 조정한다.
 
 ## 7. 작업 입구와 트랙
@@ -358,7 +364,7 @@ flowchart TD
 | 자산 | 현재 상태 | 개선 내용 |
 |---|---|---|
 | `compose.yaml`, `compose.apps.yaml` | 전체 스택 로컬 실행 | 한 명령으로 기동, 헬스체크, 종료를 수행하고 결과를 통과/실패로 출력(`stack-up.sh`) |
-| Testcontainers, EmbeddedKafka | 서비스별 통합 테스트 | 스키마 테스트 추가, 모듈별 실행 명령을 `CLAUDE.md`에 기록 |
+| Testcontainers, EmbeddedKafka | 서비스별 통합 테스트 | 스키마 테스트 추가, 모듈별 실행 명령을 `AGENTS.md`에 기록 |
 | `load-test/`(k6), Prometheus, Grafana | 수동 실행과 시각화 | 기준선 저장, 전후 비교와 허용 오차 판정(`perf-compare.sh`) |
 | `infra/terraform`, `aws-deploy.yml` | 수동 plan과 배포 | AI는 plan만 실행하고 요약하며(`tf-plan.sh`), apply는 CI 승인을 거치도록 분리 |
 | `.github/scripts/*_test`, actionlint | CI 스크립트 테스트 | `/infra-change` 검증 단계에 연결 |
@@ -376,14 +382,14 @@ flowchart LR
   PR --> MT["지표 확인"]
   MT --> SC["정기 스캔<br/>새 항목 등록"]
   SC --> IN
-  MT -.-> RL["피드백 반영<br/>CLAUDE.md, skills, 검증 규칙"]
+  MT -.-> RL["피드백 반영<br/>AGENTS.md, skills, 검증 규칙"]
   RL -.-> T
 ```
 
 | 루프 | 주기 | 내용 |
 |---|---|---|
 | 작은 루프 | 하루 여러 번 | 이슈나 개인 요청 1건을 트랙 파이프라인으로 처리한다 |
-| 큰 루프 | 주 1회 | 정기 스캔 후보 중 사람이 고른 항목을 등록하고, 지표를 보며 우선순위와 자동화 범위를 다시 정한다. 반복되는 지적은 `CLAUDE.md`나 검증 규칙에 반영해 재발을 막는다 |
+| 큰 루프 | 주 1회 | 정기 스캔 후보 중 사람이 고른 항목을 등록하고, 지표를 보며 우선순위와 자동화 범위를 다시 정한다. 반복되는 지적은 `AGENTS.md`나 검증 규칙에 반영해 재발을 막는다 |
 
 ## 10. 로드맵
 
@@ -475,6 +481,7 @@ flowchart LR
 - ~~**문서 교정 방식**~~ **결정(2026-11-19)**: 사람이 읽는 문서의 바뀐 부분만 묶어서 PR 직전에 한 번 `gemini-4-neon-high`로 교정한다. hydrogen은 명백한 오류만 잡고 서술어 누락, 의미 중복 같은 문제를 놓쳐서 쓰지 않는다. `agy`는 호출마다 고정 비용이 커서 호출 횟수를 줄이는 쪽으로 설계했다. 2026-11-20에 사람의 결정으로 기본 모델을 `gemini-4-neon-medium`으로 바꿨다(코드 리뷰는 `gemini-4-neon-high` 유지).
 - ~~**정기 스캔 방식**~~ **결정(2026-11-20)**: GitHub Actions(`ai-weekly.yml`)에서 매주 지난 7일 동안 바뀐 소스 파일만 진단한다. 후보는 이슈로 바로 등록하지 않고 주간 리포트 이슈의 체크 목록에 올린 뒤, 사람이 체크한 항목만 이슈로 등록한다. 지표 수집은 Claude 없이 스크립트로 하고, 커버리지는 월간 리뷰 때 로컬에서 측정한다.
 - ~~**성능 판정 기준**~~ **결정(2026-11-19)**: 3회 실행의 중앙값을 기준으로 p95 +10% 또는 실패율 +1%p를 넘으면 실패로 판정한다(`perf-compare.py` 기본값).
+- ~~**멀티 에이전트 및 Orca worktree 호환**~~ **결정(2026-12-08)**: Claude Code 전용 구조에서 벗어나 Antigravity, Codex 등 여러 에이전트가 함께 쓸 수 있도록 구조를 통합했다. 규칙 파일은 루트, 서비스별, `infra/`의 `AGENTS.md`로 전환하고, 스킬(`.agents/skills/`), 역할 지침(`.agents/agents/`), hook 스크립트(`.agents/hooks/`) 원본은 모두 `.agents/` 아래에 두었다. `.claude/skills`와 `.claude/agents`는 심볼릭 링크로 연결하며, Antigravity(`.agents/hooks.json`)와 Claude Code(`.claude/settings.json`)가 같은 `.agents/hooks/*.py`를 호출해 동일한 차단과 컴파일 검증을 자동 실행한다. 이미 Orca 등 격리된 worktree 안에서 작업 중이면 중첩 worktree를 만들지 않고 현재 worktree를 재사용한다. 새 worktree가 필요하면 Orca 환경에서는 `orca worktree create`를, 일반 로컬과 CI에서는 `.worktrees/<이슈번호>`를 사용한다. hook을 자동 실행하지 않는 에이전트는 `AGENTS.md`의 금지 사항과 검증 절차를 직접 지키며, 최종 보호 경계는 GitHub 브랜치 보호 설정으로 유지한다.
 
 ## 15. 다음 단계
 

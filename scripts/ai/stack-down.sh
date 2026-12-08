@@ -8,6 +8,14 @@ extra=()
 [[ "${1:-}" == "--volumes" ]] && extra=(--volumes)
 
 env_args=()
-[[ -f .env ]] && env_args=(--env-file .env)
+if [[ -f .env ]]; then
+  env_args=(--env-file .env)
+else
+  common_git_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [[ -n "$common_git_dir" ]]; then
+    main_env="$(dirname "$common_git_dir")/.env"
+    [[ -f "$main_env" ]] && env_args=(--env-file "$main_env")
+  fi
+fi
 docker compose "${env_args[@]}" -f compose.yaml -f compose.apps.yaml down "${extra[@]}"
 echo "[stack-down] 완료${extra:+ (볼륨 삭제)}"

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""PreToolUse(Bash) 차단 hook.
+"""PreToolUse(Bash / run_command) 차단 hook.
 
-CLAUDE.md 금지 사항 중 Bash로 우회할 수 있는 것을 막는다. 차단하면 exit 2와 사유(stderr)를 돌려준다.
+AGENTS.md 금지 사항 중 셸 명령으로 우회할 수 있는 것을 막는다.
+- Claude Code: 차단 시 stderr에 사유를 출력하고 exit 2를 돌려준다.
+- Antigravity: 차단 시 stdout에 `{"decision": "deny", "reason": ...}`를 출력하고 exit 0을 돌려준다.
 명령 위치에 온 단어만 판단한다(heredoc 본문, 커밋 메시지 같은 텍스트는 검사하지 않는다).
 """
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -13,22 +17,31 @@ import sys
 
 PROTECTED_BRANCHES = {"dev", "main"}
 DOC_REVIEW_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "ai", "doc-review.py")
-CWD = {"path": os.getcwd()}   # 같은 명령 안의 `cd <경로>`를 따라간다(gh pr create 위치 판단용)
+CWD = {"path": os.getcwd()}   # 같은 명령 안의 `cd <경로>`를 따라간다(gh pr create, git push 위치 판단용)
+AGY_MODE = False
 WRAPPERS = {"sudo", "time", "command", "nohup", "env", "exec", "xargs"}
 TERRAFORM_ALLOWED = {"fmt", "init", "validate", "test", "version", "providers", "-version", "--version", "-help", "--help"}
 TEXT_ONLY_COMMANDS = {"echo", "printf"}
 
 
 def block(reason: str) -> None:
-    print(f"[guard-bash] 차단: {reason}", file=sys.stderr)
+    msg = f"[guard-bash] 차단: {reason}"
+    if AGY_MODE:
+        print(json.dumps({"decision": "deny", "reason": msg}, ensure_ascii=False))
+        sys.exit(0)
+    print(msg, file=sys.stderr)
     sys.exit(2)
+
+
+def git_cwd() -> str | None:
+    return CWD["path"] if os.path.isdir(CWD["path"]) else None
 
 
 def current_branch() -> str:
     try:
         return subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, timeout=5, cwd=git_cwd(),
         ).stdout.strip()
     except Exception:
         return ""
@@ -38,7 +51,7 @@ def upstream_branch() -> str:
     try:
         ref = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, text=True, timeout=5, cwd=git_cwd(),
         ).stdout.strip()
     except Exception:
         return ""
@@ -84,7 +97,7 @@ def first_positional(args: list[str], skip_value_opts: tuple[str, ...] = ()) -> 
 def check_terraform(argv: list[str]) -> None:
     sub, _ = first_positional(argv[1:])
     if sub and sub not in TERRAFORM_ALLOWED:
-        block(f"`terraform {sub}`은 AI가 실행하지 않는다. 로컬에서는 fmt, init -backend=false, validate, test까지만 한다(infra/CLAUDE.md).")
+        block(f"`terraform {sub}`은 AI가 실행하지 않는다. 로컬에서는 fmt, init -backend=false, validate, test까지만 한다(infra/AGENTS.md).")
 
 
 def option_value(argv: list[str], *names: str) -> str | None:
@@ -332,13 +345,23 @@ def check_segment(segment: str) -> None:
 
 
 def main() -> None:
+    global AGY_MODE
     try:
         payload = json.load(sys.stdin)
     except Exception:
         sys.exit(0)
-    cmd = (payload.get("tool_input") or {}).get("command") or ""
+    AGY_MODE = "toolCall" in payload or "hookEventName" in payload
+    if payload.get("cwd"):
+        CWD["path"] = payload["cwd"]
+    if AGY_MODE:
+        args = (payload.get("toolCall") or {}).get("args") or {}
+        cmd = args.get("CommandLine") or args.get("command") or ""
+    else:
+        cmd = (payload.get("tool_input") or {}).get("command") or ""
     for segment in segments(strip_heredocs(cmd)):
         check_segment(segment)
+    if AGY_MODE:
+        print(json.dumps({"decision": "allow"}))
     sys.exit(0)
 
 

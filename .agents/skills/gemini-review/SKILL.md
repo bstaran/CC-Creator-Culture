@@ -1,6 +1,6 @@
 ---
 name: gemini-review
-description: 다른 모델(Antigravity agy, Gemini)에게 코드 변경을 리뷰받아 2차 의견을 얻는다. 인자가 없으면 현재 브랜치(PR 전), "#번호"면 그 PR을 리뷰하고 오탐을 뺀 지적을 PR 리뷰 코멘트로 올린다. 구독 로그인으로 로컬에서 실행한다(CI 리뷰의 대안). Claude 리뷰어(arch, event, schema, infra)를 대신하지 않는다.
+description: 다른 모델(Antigravity agy, Gemini)에게 코드 변경을 리뷰받아 2차 의견을 얻는다. 인자가 없으면 현재 브랜치(PR 전), "#번호"면 그 PR을 리뷰하고 오탐을 뺀 지적을 PR 리뷰 코멘트로 올린다. 구독 로그인으로 로컬에서 실행한다(CI 리뷰의 대안). 역할별 리뷰어(arch, event, schema, infra)를 대신하지 않는다.
 argument-hint: "[#PR번호] [--no-post] [--model <agy 모델>]"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "[#PR번호] [--no-post] [--model <agy 모델>]"
 
 대상: $ARGUMENTS
 
-Claude와 다른 모델의 **두 번째 의견**을 받는다. 모델은 읽기만 하고(plan 모드, 셸 명령은 자동 거부), 코멘트 게시는 스크립트가 한다.
+현재 작업 에이전트와 다른 모델(Gemini)의 **두 번째 의견**을 받는다. 이미 Gemini 기반 에이전트로 구현했다면 같은 계열 모델로 중복 리뷰하지 않고 다른 에이전트(Claude, Codex 등)로 교차 리뷰한다. 모델은 읽기만 하고(plan 모드, 셸 명령은 자동 거부), 코멘트 게시는 스크립트가 한다.
 
 ## 1. 실행
 
@@ -22,7 +22,7 @@ python3 scripts/ai/code-review.py --pr <번호> --out <스크래치>/review.json
 - 종료 코드 3(`skipped`, `error`)이면 리뷰를 건너뛰고 그 사실만 보고한다. 이 단계 때문에 작업을 멈추지 않는다.
 - 스크립트가 위치가 틀린 지적은 버리고, diff 밖 위치는 본문 지적(`inline: false`)으로 돌린다. 버린 개수는 `filtered`에 있다.
 
-## 2. 판단(Claude)
+## 2. 판단(오케스트레이터)
 
 지적마다 해당 코드를 직접 열어 확인하고 셋 중 하나로 판정한다. 모델의 근거(`evidence`)를 그대로 믿지 않는다.
 

@@ -11,10 +11,13 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 TF_VERSION=1.12.2
 
+dirs=()
 if [[ $# -gt 0 ]]; then
   dirs=("$@")
 else
-  mapfile -t dirs < <( { git diff --name-only origin/dev...HEAD; git status --porcelain | awk '{print $2}'; } \
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && dirs+=("$line")
+  done < <( { git diff --name-only origin/dev...HEAD; git status --porcelain | awk '{print $2}'; } \
     | grep -E '^infra/terraform/.*\.(tf|tftest\.hcl)$' | xargs -r -n1 dirname | sed 's#/tests$##' | sort -u)
 fi
 if [[ ${#dirs[@]} -eq 0 ]]; then

@@ -1,6 +1,6 @@
 # product-service
 
-상품(`product`), 카테고리/해시태그(`category`), 리더보드(`leaderboard`), 위시리스트(`wishlist`), 리뷰(`review`). 루트 `CLAUDE.md` 규칙을 먼저 따른다.
+상품(`product`), 카테고리/해시태그(`category`), 리더보드(`leaderboard`), 위시리스트(`wishlist`), 리뷰(`review`). 루트 `AGENTS.md` 규칙을 먼저 따른다.
 
 ## 테스트
 

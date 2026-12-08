@@ -8,7 +8,7 @@ argument-hint: "#<이슈번호> [plan-check]"
 
 입력: $ARGUMENTS
 
-`docs/ai-system/playbooks/group-a.md`(공통)와 `docs/ai-system/playbooks/group-c.md`(인프라 추가 절차)를 읽고 따른다. `infra/CLAUDE.md`의 금지 사항을 먼저 확인한다.
+`docs/ai-system/playbooks/group-a.md`(공통)와 `docs/ai-system/playbooks/group-c.md`(인프라 추가 절차)를 읽고 따른다. `infra/AGENTS.md`의 금지 사항을 먼저 확인한다.
 
 ## 모드 1: 변경(`/infra-change #번호`)
 
@@ -18,7 +18,7 @@ argument-hint: "#<이슈번호> [plan-check]"
    | 리소스 주소 | 동작(create/update/replace/destroy) | 이유 |
    |---|---|---|
    replace, destroy가 있으면 데이터 영향과 대책(`moved`, 스냅샷, 단계적 배포)을 함께 적는다. 이 표를 상태 파일 "기준"에 넣는다.
-4. **구현**: `implementer`에게 의도, 예상 plan 요약, 금지 사항(infra/CLAUDE.md)을 넘긴다.
+4. **구현**: `implementer`에게 의도, 예상 plan 요약, 금지 사항(`infra/AGENTS.md`)을 넘긴다.
 5. **검증(직접 실행)**: `scripts/ai/tf-check.sh`와 변경된 `.github/scripts/*`의 `_test`를 실행한다. 워크플로우를 변경했다면 actionlint도 실행한다. 결과 수치를 상태 파일에 적는다.
 6. **리뷰**: `infra-reviewer`에게 의도, 예상 plan 요약, diff, 검증 결과를 넘긴다. 권한, 네트워크, 비밀 값과 관련되면 `/security-review`도 실행한다.
 7. **PR**: 본문에 예상 plan 요약, 사람이 plan에서 확인할 항목(infra-reviewer 정리), 적용 순서와 롤백 방법을 넣는다. 라벨은 `type: infra`를 붙인다. PR을 열기 전에 `/doc-review`로 본문을 다듬는다.
@@ -33,5 +33,5 @@ argument-hint: "#<이슈번호> [plan-check]"
 
 ## 하지 않는 것
 
-- `terraform plan/apply/destroy/import/state`, 클라우드 CLI 쓰기, 이미지 push, 배포 워크플로우 실행(hooks가 차단한다).
+- `terraform plan/apply/destroy/import/state`, 클라우드 CLI 쓰기, 이미지 push, 배포 워크플로우 실행(Claude Code와 Antigravity에서는 공통 hooks가 차단하고, 그 외 에이전트도 금지 규칙을 직접 지킨다).
 - `backend.hcl`, `terraform.tfvars`, state 파일 읽기와 수정.
