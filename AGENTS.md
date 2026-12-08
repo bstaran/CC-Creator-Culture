@@ -1,7 +1,7 @@
 # AGENTS.md
 
 크리에이터 커머스 MSA(`cc-service`). Java 21, Spring Boot 4.1.1, Spring Cloud 2025.1.2, Gradle 멀티모듈 프로젝트다.
-Claude Code, Antigravity(Gemini), Codex 등 이 저장소에서 동작하는 모든 AI 에이전트가 공통으로 따르는 규칙이다. 전체 구조와 요청 흐름은 `docs/architecture.md`, AI 작업 체계는 `docs/ai-system/README.md`(소개), `guide.md`(사용 방법), `plan.md`(설계와 결정 기록)를 참고한다.
+Claude Code, Antigravity(Gemini), Codex 등 이 저장소에서 동작하는 모든 AI 에이전트가 공통으로 따르는 규칙이다. 전체 구조와 요청 흐름은 `docs/architecture.md`, AI 작업 체계는 `docs/ai-system/README.md`(소개), `guide.md`(사용 방법), `decisions.md`(설계 결정), `plan.md`(초기 설계안, 트랙 기준)를 참고한다.
 
 ## 모듈
 
@@ -61,15 +61,16 @@ scripts/ai/stack-up.sh && scripts/ai/smoke-gateway.sh; scripts/ai/stack-down.sh 
 
 ## 문서 작성
 
-PR 본문, 이슈 본문, `docs/`, 상태 파일처럼 사람이 읽는 글에 적용한다. 독자는 이 작업의 맥락을 모르는 팀원이다. 작성 뒤 `/doc-review`가 문장을 교정한다.
+PR 본문, 이슈 본문, `README.md`, `docs/`(소개, 설계 결정, 가이드, 지표, 작업 기록) 같은 공유 문서에 적용한다. 독자는 이 작업의 세부 맥락은 모르지만 MSA, CI/CD, hook, 시크릿, 오케스트레이터 같은 기본 개발과 인프라 용어는 아는 백엔드/인프라 엔지니어(팀원, 면접관)다. AI가 쓰는 공유 문서는 `/doc-write`로 Gemini가 쓴다. Claude는 사실 초안을 만들고 결과물의 사실만 대조하며, 문장은 직접 고치지 않는다. 사람이 직접 쓴 글은 `/doc-review`로 교정한다.
 
+- 문체: 공유 문서(`README.md`, `docs/`, PR/이슈 본문)는 담백한 실무 합쇼체(`~합니다`)로 통일한다. AI 전용 지침(`AGENTS.md`, `.agents/`, `.claude/`, `playbooks/`)은 기존 평서체(`~한다`)를 유지한다.
 - 첫머리에 무엇이 바뀌고 왜 필요한지를 두세 문장으로 쓴다. 세부 내용은 그 뒤에 둔다.
-- 제목은 명사형으로 쓴다(예: "배경", "작업 흐름"). "왜 이렇게 하는가"처럼 질문형이나 문장형 제목은 쓰지 않는다.
-- 독자가 판단하는 데 필요한 내용만 쓴다. 명령 옵션, 내부 함수 이름, 리뷰 지적 번호나 건수 같은 구현 세부는 꼭 필요할 때만 쓰고, 나머지는 파일 경로로 대신한다.
-- 처음 보는 용어와 약어는 풀어 쓰고, 기술적인 조치는 무엇을 막거나 가능하게 하는지가 드러나게 쓴다.
-- 맥락 없는 짧은 도입문("결과를 거릅니다.", "정리합니다.")을 쓰지 않는다. 문장은 주어, 대상, 동작을 갖춰 그것만 읽어도 뜻이 통하게 쓴다.
-- 항목 하나는 한 가지 내용을 한두 문장으로 완결한다. 짧은 문장을 마침표로 끊어 나열하지 않고, 괄호 안에 긴 설명을 넣지 않는다.
-- 소설체, 수사적 표현, 과장을 쓰지 않는다. 사실과 근거만 쓴다.
+- 제목은 명사형으로 쓴다(예: "배경", "작업 흐름"). 질문형이나 문장형 제목은 쓰지 않는다.
+- 독자가 판단하는 데 필요한 내용만 쓴다. 명령 옵션, 내부 함수 이름, 리뷰 지적 번호 같은 구현 세부는 꼭 필요할 때만 쓰고, 나머지는 파일 경로로 대신한다.
+- 프로젝트 고유 개념(트랙 A/B/C, 특성 테스트, 동결 위반)과 생소한 모델/도구명(`agy`, `hydrogen`/`neon`, `Fable`)만 처음 나올 때 짧게 설명한다. 일반 개발 용어를 억지로 순화하지 않는다(`비밀 값` → `시크릿`/`.env`, `생각 수준`/`토큰` → `추론 강도`/`토큰`, `다른 회사 모델` → `이종 모델(Gemini)`, `작업을 지휘하는 AI` → `오케스트레이터`).
+- AI 특유의 말투를 피한다: "이 문서는 ~를 정리합니다" 같은 메타 도입문, 대칭형 3단 나열, 선언형 문장 소제목의 기계적 반복, "사람이 ~합니다"의 반복을 쓰지 않고 문맥에 맞게 자연스럽게 풀어 쓴다.
+- 맥락 없는 짧은 도입문("결과를 거릅니다.", "정리합니다.")을 쓰지 않고, 주어와 대상이 갖춰져 뜻이 통하게 쓴다.
+- 한 항목 안에 짧은 문장을 마침표로 끊어 나열하거나 괄호에 긴 설명을 넣지 않는다. 소설체, 수사적 표현, 과장 없이 사실과 근거만 쓴다.
 - 가운뎃점(`·`)은 쓰지 않는다. 나열은 쉼표, 슬래시, 목록으로 쓴다.
 
 ## 변경 시 주의
@@ -84,7 +85,7 @@ PR 본문, 이슈 본문, `docs/`, 상태 파일처럼 사람이 읽는 글에 �
 - 작업은 트랙으로 분류해서 진행한다. 기준은 `docs/ai-system/plan.md` 3장이다.
   - **A(성공 기준이 레포 안에 있음)**: 리팩토링, 버그 수정. 리팩토링은 동작을 바꾸지 않으며 기존 테스트가 기준이다. 테스트가 부족하면 특성 테스트를 먼저 작성한다. 버그 수정은 실패하는 재현 테스트를 먼저 작성한다.
   - **B(기준을 만들어야 함)**: 기능 개발, 조사/문서. 기능 개발은 승인된 스펙과 요구사항 테스트 없이 구현을 시작하지 않는다.
-  - **C(실행 환경에서 확인)**: 인프라/배포, 성능. plan 생성과 측정까지만 수행한다.
+  - **C(실행 환경에서 확인)**: 인프라/배포, 성능. 변경 초안, 로컬 검증, 예상 plan 요약, 측정까지만 수행한다. `terraform plan`, apply, 배포는 사람이 CI에서 한다.
 - 진행 상태(확인한 내용과 남은 작업)는 `docs/ai-system/tasks/<이슈번호>.md`에 기록한다.
 - 스킬과 역할 지침 원본은 `.agents/skills/`와 `.agents/agents/`에 두고, `.claude/skills`와 `.claude/agents`는 호환용 심볼릭 링크로 연결한다. Claude Code는 `.claude/agents/`를 서브에이전트로 자동 로드하고, 다른 에이전트는 `.agents/agents/`의 역할 체크리스트를 참고해 자신의 서브에이전트나 Orca 워커에 위임하거나 순서대로 수행한다.
 - 같은 방법으로 2회 실패하면 멈추고 상황을 보고한다.
@@ -116,9 +117,10 @@ PR 본문, 이슈 본문, `docs/`, 상태 파일처럼 사람이 읽는 글에 �
 
 - `guard_bash.py`: terraform plan/apply/destroy/state 등, 워크플로우 수동 실행, 클라우드 CLI 쓰기 명령(`aws`, `oci`는 조회만 허용), 이미지 push, `origin` 외 push, `dev`/`main` push, force push, `.env` 접근, `-x test`, PR 머지와 승인, `spec: approved` 라벨 부착을 차단한다. push는 force 변형(`+refspec`, `-uf`)과 `--mirror`, `--all`, 원격 브랜치 삭제도 막고, `git remote` 변경과 명령 실행이 가능한 git 설정(`alias.` 등)도 막는다.
 - `guard_files.py`: 비밀 값 파일(`.env`, `*.tfvars`, `backend.hcl`, `*.tfstate`) 읽기와 수정, 기존 Flyway 마이그레이션 수정을 차단한다.
-- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 브랜치에서 바뀐 사람이 읽는 문서(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외)와 PR 본문(`--body-file`)에 `/doc-review` 교정 기록이 있는지 확인하고, 없으면 차단한다.
+- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 브랜치에서 바뀐 공유 문서(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외)와 PR 본문(`--body-file`)에 `/doc-write` 작성 기록이나 `/doc-review` 교정 기록이 있는지 확인하고, 없으면 차단한다.
+- `guard_reviewer.py`(리뷰어 에이전트 전용): 리뷰어(`arch`, `event`, `schema`, `infra`)의 Bash 사용을 읽기 전용 git 명령(`diff`, `log`, `show` 등)으로 제한한다. 각 에이전트 정의(`.agents/agents/*-reviewer.md`)의 `hooks`에 등록되어 있다.
 - `verify_compile.py`(Stop): 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷 검사(`spotlessCheck`)와 컴파일을 실행하고, 실패하면 작업을 끝내지 못하게 한다. 같은 내용은 다시 실행하지 않는다. `CC_SKIP_VERIFY=1`로 끌 수 있다.
 
 마지막 보호 경계는 GitHub의 `dev`, `main` 브랜치 보호 설정이다.
 
-hook을 고치면 `python3 .agents/hooks/test_guards.py`(Claude Code, Antigravity 양쪽 형식 회귀 테스트)를 실행한다. 문서 교정 스크립트를 고치면 `python3 scripts/ai/test_doc_review.py`, 주간 지표 스크립트를 고치면 `python3 scripts/ai/test_weekly_metrics.py`, 코드 리뷰 스크립트를 고치면 `python3 scripts/ai/test_code_review.py`를 실행한다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.
+hook을 고치면 `python3 .agents/hooks/test_guards.py`(Claude Code, Antigravity 양쪽 형식 회귀 테스트)를 실행한다. 문서 작성/교정 스크립트를 고치면 `python3 scripts/ai/test_doc_write.py`와 `python3 scripts/ai/test_doc_review.py`, 주간 지표 스크립트를 고치면 `python3 scripts/ai/test_weekly_metrics.py`, 코드 리뷰 스크립트를 고치면 `python3 scripts/ai/test_code_review.py`를 실행한다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.

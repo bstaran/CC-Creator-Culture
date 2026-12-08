@@ -70,14 +70,14 @@
 ## 6. 리뷰
 
 - 항상 `arch-reviewer`를 호출한다. Kafka 이벤트, outbox, 이벤트 소비자, Redis Lua, `/internal` API가 diff에 포함되면 `event-reviewer`도 병렬로 호출한다.
-- 리뷰어에게 넘기는 것: 트랙과 기준(이슈 번호, 기준 테스트 이름), `git diff origin/dev...HEAD` 전체, worktree 경로.
+- 리뷰어에게 넘기는 것: 트랙과 기준(이슈 번호, 기준 테스트 이름), worktree 경로, 비교 범위(`origin/dev...HEAD`). 리뷰어는 `git -C <worktree> diff origin/dev...HEAD`로 변경 내용을 직접 읽는다. diff를 프롬프트에 옮겨 붙이지 않는다.
 - "차단" 지적이 있으면 4단계로 돌아간다. **수정 요청은 최대 2회다**. 3회째에도 차단이 남으면 멈추고 사람에게 보고한다.
 - "권고"는 반영 여부를 오케스트레이터가 판단하고, 반영하지 않은 권고는 PR 본문 참고사항에 적는다.
 - 역할별 1차 리뷰어를 통과하면 다른 모델의 2차 의견을 받는다. Claude나 Codex 등 Gemini 외의 에이전트가 구현했을 때는 `/gemini-review`(인자 없음)를 실행하고, 이미 Gemini 기반 에이전트가 구현했다면 다른 에이전트/모델(예: Claude, Codex)로 교차 리뷰한다. 타당한 `blocker`, `major` 지적은 고치고 5단계 검증을 다시 실행한다. 2차 리뷰는 한 번만 실행하고, 판정 결과(또는 도구가 없어 건너뛴 사실)는 PR 본문 참고사항에 적는다.
 
 ## 7. PR
 
-PR을 만들기 직전에 `/doc-review`를 한 번 실행해, 이번 브랜치에서 바뀐 문서 중 사람이 읽는 문서(상태 파일 포함, `.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외)와 PR 본문 파일을 함께 다듬는다. 제안을 반영했으면 `--mark`로 기록하고 커밋한다. `agy`를 쓸 수 없으면 "건너뜀"으로 기록되며, 이 사실은 PR 참고사항에 적는다. Claude Code와 Antigravity에서는 교정 기록이 없는 문서가 있으면 공통 hook이 `gh pr create`를 막으며, hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <본문 파일>`로 직접 확인한다. PR 본문은 반드시 `--body-file`로 넘긴다.
+PR을 만들기 직전에 `/doc-write`로 공유 문서 작성을 Gemini에 맡긴다. 오케스트레이터는 변경 내용, 이유, 실행한 명령과 결과 수치, 반영하지 않은 리뷰 지적을 담은 사실 초안을 만들어 PR 본문(`--template .github/pull_request_template.md`)과 상태 파일(`--target`)을 작성하게 한다. 사람이 직접 쓴 문서는 `/doc-review`로 교정한다(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외). 이어서 결과물의 사실관계만 대조한 뒤 커밋한다. `agy`를 사용할 수 없으면 직접 작성하고 `--mark-skipped`로 기록하며, 이 사실을 PR 참고사항에 적는다. Claude Code와 Antigravity에서는 작성 또는 교정 기록이 없는 공유 문서가 있으면 공통 hook이 `gh pr create`를 막고, hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <본문 파일>`로 직접 확인한다. PR 본문은 반드시 `--body-file`로 넘긴다.
 
 ```bash
 git push -u origin <브랜치>

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Stop 검증 hook: 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷과 컴파일을 확인한다.
+"""Stop 검증 hook: 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷 검사와 컴파일을 실행한다.
 
-- 변경 파일을 Gradle 모듈로 묶어 `spotlessCheck compileJava compileTestJava`를 실행한다(테스트는 작업 스킬에서 돌린다).
+- 변경 파일을 Gradle 모듈로 묶어 `spotlessCheck compileJava compileTestJava`만 실행한다(테스트는 작업 스킬에서 돌린다).
+- 세션 작업 디렉터리(Orca worktree 등)의 체크아웃만 본다. 별도 worktree(`.worktrees/<n>`)의 변경은 작업 스킬이 직접 빌드해 확인한다.
 - 같은 변경 내용으로 이미 통과했다면 다시 돌리지 않는다(.git 안에 해시 저장).
 - 실패 시 Claude Code는 exit 2, Antigravity는 `{"decision": "continue", "reason": ...}`로 종료를 막고 오류를 돌려준다. 고친 뒤에도 실패하면 한 번만 더 막고, 그다음은 경고만 남긴다.
 - JDK가 없거나 CC_SKIP_VERIFY=1이면 건너뛴다.
@@ -99,7 +100,7 @@ def main() -> None:
     AGY_MODE = any(k in payload for k in ("hookEventName", "continuationActive", "terminationReason"))
     if os.environ.get("CC_SKIP_VERIFY") == "1":
         allow_stop()
-    if AGY_MODE and payload.get("terminationReason") in AGY_SKIP_REASONS:
+    if AGY_MODE and (payload.get("terminationReason") in AGY_SKIP_REASONS or payload.get("fullyIdle") is False):
         allow_stop()
 
     if payload.get("cwd") and os.path.isdir(payload["cwd"]):
@@ -149,7 +150,10 @@ def main() -> None:
     else:
         kind = "컴파일 실패"
         hint = "고친 뒤 마무리한다."
-    already_continued = bool(payload.get("continuationActive")) if AGY_MODE else bool(payload.get("stop_hook_active"))
+    already_continued = (
+        bool(payload.get("continuationActive")) or int(payload.get("executionNum") or 0) > 1
+        if AGY_MODE else bool(payload.get("stop_hook_active"))
+    )
     if already_continued:
         allow_stop(f"{kind}가 남아 있다({', '.join(mods)}). 사용자에게 상황을 보고할 것.\n{tail}")
     msg = f"[verify-compile] {kind}({', '.join(mods)}). {hint}\n{tail}"

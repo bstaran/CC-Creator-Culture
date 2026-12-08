@@ -239,7 +239,8 @@ def call_agy(prompt: str, model: str, timeout: int, cwd: str) -> dict:
            "--print-timeout", f"{timeout}s"]
     started = time.time()
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30, cwd=cwd)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30, cwd=cwd,
+                              env=dict(os.environ, CC_SKIP_VERIFY="1"))
     except subprocess.TimeoutExpired:
         return {"status": "timeout", "seconds": round(time.time() - started)}
     except OSError as e:   # 인자가 너무 긴 경우(E2BIG) 등. 이 묶음만 실패로 두고 나머지는 계속한다
