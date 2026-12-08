@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "doc-write.py")
 spec = importlib.util.spec_from_file_location("doc_write", SCRIPT)
 dw = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = dw
 spec.loader.exec_module(dw)
 
 
@@ -92,7 +93,7 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(dw.strip_fence("```markdown\n# 제목\n본문\n```"), "# 제목\n본문\n")
         self.assertEqual(dw.strip_fence("# 제목\n"), "# 제목\n")
 
-    def test_writingRulesComeFromClaudeMd(self):
+    def test_writingRulesComeFromAgentsMd(self):
         rules = dw.writing_rules()
         self.assertIn("합쇼체", rules)
         self.assertNotIn("## 변경 시 주의", rules)
@@ -100,7 +101,7 @@ class PromptTest(unittest.TestCase):
     def test_promptContainsBriefTemplateAndFeedback(self):
         p = dw.build_prompt("- 사실", "## 개요\n", ("docs/a.md", "원문"), [("docs/b.md", "참고")], ["가운뎃점(·)을 썼다."])
         for part in ("<brief>\n- 사실", "<template>", '<target name="docs/a.md">', '<context name="docs/b.md">',
-                     "이전 결과의 문제", "## 문서 작성 규칙(CLAUDE.md)"):
+                     "이전 결과의 문제", "## 문서 작성 규칙(AGENTS.md)"):
             self.assertIn(part, p)
 
 
@@ -126,7 +127,7 @@ class MainFlowTest(unittest.TestCase):
         os.makedirs(self.repo)
         os.makedirs(self.bin)
         subprocess.run(["git", "init", "-q", self.repo], check=True)
-        shutil.copy(os.path.join(HERE, "..", "..", "CLAUDE.md"), os.path.join(self.repo, "CLAUDE.md"))
+        shutil.copy(os.path.join(HERE, "..", "..", "AGENTS.md"), os.path.join(self.repo, "AGENTS.md"))
         with open(os.path.join(self.bin, "agy"), "w") as fh:
             fh.write(FAKE_AGY)
         os.chmod(os.path.join(self.bin, "agy"), 0o755)

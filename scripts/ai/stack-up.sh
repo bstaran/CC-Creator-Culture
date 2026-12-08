@@ -17,12 +17,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! -f .env ]]; then
-  echo "[stack-up] 실패: 레포 루트에 .env가 없다. .env.example을 참고해 사람이 만든 뒤 다시 실행한다." >&2
+env_file=".env"
+if [[ ! -f "$env_file" ]]; then
+  common_git_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [[ -n "$common_git_dir" ]]; then
+    main_env="$(dirname "$common_git_dir")/.env"
+    [[ -f "$main_env" ]] && env_file="$main_env"
+  fi
+fi
+if [[ ! -f "$env_file" ]]; then
+  echo "[stack-up] 실패: 레포 루트(또는 메인 저장소)에 .env가 없다. .env.example을 참고해 사람이 만든 뒤 다시 실행한다." >&2
   exit 2
 fi
 
-compose=(docker compose --env-file .env -f compose.yaml -f compose.apps.yaml)
+compose=(docker compose --env-file "$env_file" -f compose.yaml -f compose.apps.yaml)
 echo "[stack-up] 기동 중(최대 ${timeout}초)..."
 if "${compose[@]}" up -d $build --wait --wait-timeout "$timeout" >/tmp/stack-up.$$.log 2>&1; then
   echo "[stack-up] 통과: 모든 서비스 healthy"

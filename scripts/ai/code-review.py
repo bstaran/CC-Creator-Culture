@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""다른 모델(Antigravity CLI `agy`, Gemini)로 코드 변경을 리뷰받는다(Claude 리뷰와 별개인 2차 의견).
+"""다른 모델(Antigravity CLI `agy`, Gemini)로 코드 변경을 리뷰받는다(역할별 1차 리뷰와 별개인 2차 의견).
 
 구독 로그인(`agy` 대화형 로그인)으로 로컬에서 실행한다. CI에서는 쓰지 않는다(Antigravity는 구독을 CI에서 쓰는
 공식 방법이 없다). 모델은 읽기만 하고, PR에 코멘트를 올리는 일은 이 스크립트가 한다.
@@ -19,6 +19,8 @@
 
 종료 코드: 0 완료, 3 agy를 쓸 수 없거나 모든 호출 실패(건너뜀), 2 잘못된 입력, 1 게시 실패
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -237,7 +239,8 @@ def call_agy(prompt: str, model: str, timeout: int, cwd: str) -> dict:
            "--print-timeout", f"{timeout}s"]
     started = time.time()
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30, cwd=cwd)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30, cwd=cwd,
+                              env=dict(os.environ, CC_SKIP_VERIFY="1"))
     except subprocess.TimeoutExpired:
         return {"status": "timeout", "seconds": round(time.time() - started)}
     except OSError as e:   # 인자가 너무 긴 경우(E2BIG) 등. 이 묶음만 실패로 두고 나머지는 계속한다
@@ -360,7 +363,7 @@ def review_payload(result: dict, drop: set[int], inline: bool = True) -> dict:
     counts = {s: sum(1 for i in items if i["severity"] == s) for s in SEVERITY_ORDER}
     lines = [
         f"### Gemini 코드 리뷰(`{result['model']}`)",
-        "다른 모델(Antigravity CLI)의 2차 의견이다. Claude 리뷰와 따로 만들었고, 반영 여부는 작성자가 판단한다.",
+        "다른 모델(Antigravity CLI)의 2차 의견이다. 역할별 1차 리뷰와 따로 만들었고, 반영 여부는 작성자가 판단한다.",
         "",
         f"지적 {len(items)}건(차단 {counts['blocker']}, 주요 {counts['major']}, 참고 {counts['minor']}). "
         f"리뷰한 파일 {len(result['files'])}개.",

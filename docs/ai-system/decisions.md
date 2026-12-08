@@ -114,6 +114,13 @@ AI 개발 하네스를 구축하면서 내린 주요 결정과 배경을 정리�
 - **이유**: 테스트 수, 경로, 실행 결과는 Claude가 직접 실행해 얻은 값이라 Gemini가 다시 알아낼 수 없습니다. 글을 쓰는 모델이 숫자나 경로를 바꿀 위험이 있으므로 역할을 나누고 사실을 기계적으로 검사합니다.
 - **결과**: `scripts/ai/doc-write.py`가 결과물에 사실 초안과 참고 문서에 없던 숫자, 백틱 안 내용, 링크, `#번호`가 생기면 이유를 붙여 한 번 다시 쓰게 하고, 그래도 어긋나면 결과물을 사용하지 않습니다. 사실 검사를 통과한 글은 작성 기록으로 남아 PR 생성 hook을 통과합니다. CI에는 `agy`가 없어 Claude가 직접 작성하고 "건너뜀"으로 기록합니다.
 
+## 17. 멀티 에이전트 공유 구조와 Orca worktree 호환(2026-12-08)
+
+- **상황**: 규칙(`CLAUDE.md`), 스킬(`.claude/skills/`), 역할(`.claude/agents/`), hook(`.claude/hooks/`)이 모두 Claude Code 전용 경로에 묶여 있어 Antigravity나 Codex를 함께 쓰기 어려웠습니다. 또한 Orca가 미리 만들어 둔 worktree 안에서 기존 파이프라인이 중첩 worktree를 새로 생성하고, macOS 기본 런타임(Python 3.9, Bash 3.2)에서 hook과 보조 스크립트가 실패했습니다.
+- **결정**: 규칙 파일은 `AGENTS.md`(루트, 서비스별, `infra/`)로 전환하고, 스킬(`.agents/skills/`), 역할 지침(`.agents/agents/`), hook 스크립트(`.agents/hooks/`) 원본을 모두 `.agents/` 아래에 둡니다. Claude Code 호환은 `.claude/skills`, `.claude/agents` 심볼릭 링크로 유지하고, Antigravity(`.agents/hooks.json`)와 Claude Code(`.claude/settings.json`)가 같은 `.agents/hooks/*.py`를 호출합니다. 이미 격리된 worktree 안에서는 중첩 생성 없이 현재 worktree를 재사용하며, 로컬 전체 스택과 성능 측정은 포트 충돌을 막기 위해 한 번에 worktree 1개에서만 실행합니다.
+- **이유**: 에이전트마다 규칙과 hook 코드를 따로 두면 유지보수 비용이 배로 늘고 설정이 어긋납니다. 원본을 `.agents/` 1세트로 통합하면 한 번만 수정해도 변경사항이 Claude Code와 Antigravity에 동시에 반영되고, Codex처럼 프로젝트 hook이 없는 에이전트도 `AGENTS.md`와 `.agents/skills/`를 그대로 공유합니다.
+- **결과**: 공통 hook 회귀 테스트를 Claude Code와 Antigravity 양쪽 형식(Python 3.9, 3.15)으로 확장했고, `stack-up.sh`와 `stack-down.sh`는 worktree에 `.env`가 없을 때 메인 저장소 루트의 `.env`를 자동으로 찾아 넘기도록 보완했습니다.
+
 ## 남은 결정
 
 - **사용량 예산**: 주 단위 사용량 한도, 최상위 고비용 모델(Fable) 투입 기준, 개인 요청을 공용 예산에 합산할지 여부

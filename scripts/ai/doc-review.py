@@ -2,10 +2,10 @@
 """다른 모델(Antigravity CLI `agy`)로 문서의 가독성과 표현을 교정 제안받는다.
 
 내용의 사실 여부는 보지 않고, 어색한 표현, 번역투, 긴 문장, 맞춤법, 문체, 가운뎃점 사용만 본다.
-결과는 JSON으로 출력하고, 반영 여부는 호출한 쪽(Claude의 /doc-review)이 판단한다.
+결과는 JSON으로 출력하고, 반영 여부는 호출한 에이전트(/doc-review)가 판단한다.
 
 비용을 줄이는 방식:
-    - 대상: 공유 문서만(`.claude/`, `CLAUDE.md`, 모델 프롬프트는 제외). 파일을 직접 지정하면 그 파일을 본다.
+    - 대상: 공유 문서만(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`, 모델 프롬프트는 제외). 파일을 직접 지정하면 그 파일을 본다.
     - 범위: 바뀐 줄과 앞뒤 몇 줄만 보낸다. 기준은 마지막으로 교정한 내용, 없으면 기준 브랜치(origin/dev)의 내용이다.
             새 파일과 기준이 없는 글(PR 본문 등)은 전체를 보낸다. `--full`이면 항상 전체를 보낸다.
     - 호출: 여러 문서의 조각을 묶어(BATCH_LINES 줄 단위) 한 번에 보내고, 묶음끼리는 동시에 호출한다.
@@ -28,6 +28,8 @@
 
 종료 코드: 0 완료, 3 agy를 쓸 수 없어 건너뜀, 2 잘못된 입력, 1 교정 기록 없는 파일 있음(--check-pr)
 """
+from __future__ import annotations
+
 import argparse
 import difflib
 import fcntl
@@ -52,8 +54,8 @@ BATCH_LINES = 200        # 한 번 호출에 보내는 최대 줄 수
 CONTEXT_LINES = 3        # 바뀐 줄 앞뒤로 함께 보내는 줄 수
 WORKERS = 4              # 동시에 보내는 묶음 수
 # 교정 대상에서 제외(AI가 읽는 지침, 모델 프롬프트)
-EXCLUDE_PREFIXES = (".claude/", "scripts/ai/prompts/")
-EXCLUDE_NAMES = ("CLAUDE.md",)
+EXCLUDE_PREFIXES = (".agents/", ".claude/", "scripts/ai/prompts/")
+EXCLUDE_NAMES = ("AGENTS.md", "CLAUDE.md")
 
 
 # ---------- git, 기록 ----------
@@ -270,7 +272,8 @@ def call_agy(prompt: str, model: str, timeout: int) -> dict:
            "--print-timeout", f"{timeout}s"]
     started = time.time()
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30,
+                              env=dict(os.environ, CC_SKIP_VERIFY="1"))
     except subprocess.TimeoutExpired:
         return {"status": "timeout", "seconds": round(time.time() - started)}
     seconds = round(time.time() - started)

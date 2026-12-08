@@ -1,7 +1,7 @@
 # 그룹 A 파이프라인(리팩토링, 버그 수정)
 
 `/refactor-task`와 `/bugfix`가 공통으로 따르는 절차다. 두 스킬은 **기준을 고정하는 단계(3단계)**만 다르다.
-오케스트레이터는 이 절차를 실행하는 메인 세션이다. 구현과 테스트 작성은 서브에이전트에 맡기고, 오케스트레이터는 판단, 커밋, 상태 기록을 맡는다.
+오케스트레이터는 이 절차를 실행하는 메인 세션이다. 구현과 테스트 작성은 서브에이전트(또는 Orca 워커)에 맡기고, 오케스트레이터는 판단, 커밋, 상태 기록을 맡는다. 역할 지침 원본은 `.agents/agents/*.md`에 있다. Claude Code는 심볼릭 링크(`.claude/agents`)로 이를 서브에이전트로 자동 로드하고, 다른 에이전트(Antigravity, Codex 등)는 해당 역할 문서의 체크리스트를 참고해 자신의 서브에이전트나 워커에 위임하거나 순서대로 수행한다.
 
 ## 0. 시작 조건
 
@@ -16,13 +16,27 @@
 
 ## 2. worktree 준비
 
-```bash
-git fetch origin
-git worktree add --no-track .claude/worktrees/<이슈번호> -b <refactor|fix>/<이슈번호>-<짧은-요약> origin/dev
-```
+먼저 현재 위치가 이미 격리된 작업 worktree인지 확인한다(`git rev-parse --git-dir`과 `--git-common-dir`이 다르거나 `orca worktree current`가 성공하고, 현재 브랜치가 `dev`/`main`이 아닌 경우).
 
-- 이후 모든 쓰기 작업은 이 worktree 안에서 한다. 서브에이전트에게는 worktree의 절대 경로를 넘긴다.
-- 상태 파일도 worktree 안의 `docs/ai-system/tasks/<이슈번호>.md`에 쓰고 같은 브랜치에 커밋한다.
+- **이미 격리된 작업 worktree(예: Orca worktree) 안에서 실행 중일 때**:
+  - 중첩 worktree를 새로 만들지 않고 **현재 worktree(`$(git rev-parse --show-toplevel)`)를 그대로 사용**한다.
+  - `git fetch origin`으로 `origin/dev`를 최신화한다.
+  - 현재 브랜치 이름이 Orca 자동 생성 이름처럼 브랜치 규칙(`feature/`, `fix/`, `refactor/`, `chore/`, `docs/`)에 맞지 않고 작업 커밋이나 커밋하지 않은 변경도 없다면, `git branch -m <refactor|fix>/<이슈번호>-<짧은-요약>`으로 이름을 바꾼다. 이미 변경이 있다면 사용자에게 확인한 뒤 정한다.
+  - Orca 환경에서 이슈가 아직 연결되지 않았다면 필요 시 `orca worktree set --worktree current --issue <이슈번호>`로 메타데이터를 연결한다.
+- **메인 체크아웃(`dev`/`main`)에 있거나 별도 worktree가 필요할 때**:
+  - **Orca 환경**(`orca` CLI로 관리하는 저장소):
+    ```bash
+    git fetch origin
+    orca worktree create --name <이슈번호>-<짧은-요약> --base-branch origin/dev --branch <refactor|fix>/<이슈번호>-<짧은-요약> --issue <이슈번호>
+    ```
+  - **일반 로컬 CLI / CI 환경**:
+    ```bash
+    git fetch origin
+    git worktree add --no-track .worktrees/<이슈번호> -b <refactor|fix>/<이슈번호>-<짧은-요약> origin/dev
+    ```
+
+- 이후 모든 쓰기 작업은 확정된 worktree 안에서 한다. 서브에이전트나 워커에게는 worktree의 절대 경로를 넘기고, 그 안에 중첩 worktree를 만들지 않는다.
+- 상태 파일도 같은 worktree 안의 `docs/ai-system/tasks/<이슈번호>.md`에 쓰고 같은 브랜치에 커밋한다.
 
 ## 3. 기준 고정(트랙별)
 
@@ -51,7 +65,7 @@ git worktree add --no-track .claude/worktrees/<이슈번호> -b <refactor|fix>/<
 - 리팩토링: 기준 테스트와 기존 테스트가 모두 통과해야 한다. 테스트 수와 건너뜀 수가 줄지 않았는지 확인한다.
 - 버그 수정: 3단계에서 실패하던 재현 테스트가 통과하고, 기존 테스트가 모두 통과해야 한다.
 - ArchUnit 동결 저장소(`archunit_store`)가 바뀌었다면 위반이 **줄어든** 경우만 허용하고 함께 커밋한다.
-- 실패하면 `implementer`에게 실패 내용을 넘겨 다시 맡긴다. 같은 원인으로 2회 실패하면 한 단계 강한 모델로 전환하고(`implementer`를 `model: opus`로 호출), 그래도 실패하면 멈추고 보고한다.
+- 실패하면 `implementer`에게 실패 내용을 넘겨 다시 맡긴다. 같은 원인으로 2회 실패하면 한 단계 강한 모델로 전환하고(Claude Code는 `implementer`를 `model: opus`로 호출, 다른 에이전트는 상위 추론 모델로 재시도), 그래도 실패하면 멈추고 보고한다.
 
 ## 6. 리뷰
 
@@ -59,11 +73,11 @@ git worktree add --no-track .claude/worktrees/<이슈번호> -b <refactor|fix>/<
 - 리뷰어에게 넘기는 것: 트랙과 기준(이슈 번호, 기준 테스트 이름), worktree 경로, 비교 범위(`origin/dev...HEAD`). 리뷰어는 `git -C <worktree> diff origin/dev...HEAD`로 변경 내용을 직접 읽는다. diff를 프롬프트에 옮겨 붙이지 않는다.
 - "차단" 지적이 있으면 4단계로 돌아간다. **수정 요청은 최대 2회다**. 3회째에도 차단이 남으면 멈추고 사람에게 보고한다.
 - "권고"는 반영 여부를 오케스트레이터가 판단하고, 반영하지 않은 권고는 PR 본문 참고사항에 적는다.
-- Claude 리뷰어를 통과하면 `/gemini-review`(인자 없음)로 다른 모델의 2차 의견을 받는다. 타당한 `blocker`, `major` 지적은 고치고 5단계 검증을 다시 실행한다. Gemini 리뷰는 한 번만 실행하고, 판정 결과는 PR 본문 참고사항에 적는다. `agy`를 쓸 수 없으면 건너뛴다.
+- 역할별 1차 리뷰어를 통과하면 다른 모델의 2차 의견을 받는다. Claude나 Codex 등 Gemini 외의 에이전트가 구현했을 때는 `/gemini-review`(인자 없음)를 실행하고, 이미 Gemini 기반 에이전트가 구현했다면 다른 에이전트/모델(예: Claude, Codex)로 교차 리뷰한다. 타당한 `blocker`, `major` 지적은 고치고 5단계 검증을 다시 실행한다. 2차 리뷰는 한 번만 실행하고, 판정 결과(또는 도구가 없어 건너뛴 사실)는 PR 본문 참고사항에 적는다.
 
 ## 7. PR
 
-PR을 만들기 직전에 `/doc-write`로 공유 문서 작성을 Gemini에 맡긴다. 오케스트레이터는 변경 내용, 이유, 실행한 명령과 결과 수치, 반영하지 않은 리뷰 지적을 담은 사실 초안을 만들어 PR 본문(`--template .github/pull_request_template.md`)과 상태 파일(`--target`)을 작성하게 한다. 이어서 결과물의 사실관계만 대조한 뒤 커밋한다. `agy`를 사용할 수 없으면 직접 작성하고 `--mark-skipped`로 기록하며, 이 사실을 PR 참고사항에 적는다. 교정 기록이 없는 문서가 있으면 hook이 `gh pr create`를 막고, PR 본문은 반드시 `--body-file`로 넘긴다.
+PR을 만들기 직전에 `/doc-write`로 공유 문서 작성을 Gemini에 맡긴다. 오케스트레이터는 변경 내용, 이유, 실행한 명령과 결과 수치, 반영하지 않은 리뷰 지적을 담은 사실 초안을 만들어 PR 본문(`--template .github/pull_request_template.md`)과 상태 파일(`--target`)을 작성하게 한다. 사람이 직접 쓴 문서는 `/doc-review`로 교정한다(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외). 이어서 결과물의 사실관계만 대조한 뒤 커밋한다. `agy`를 사용할 수 없으면 직접 작성하고 `--mark-skipped`로 기록하며, 이 사실을 PR 참고사항에 적는다. Claude Code와 Antigravity에서는 작성 또는 교정 기록이 없는 공유 문서가 있으면 공통 hook이 `gh pr create`를 막고, hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <본문 파일>`로 직접 확인한다. PR 본문은 반드시 `--body-file`로 넘긴다.
 
 ```bash
 git push -u origin <브랜치>
@@ -77,5 +91,7 @@ gh pr create --repo <origin 저장소> --base dev --title "<type>(<scope>): <요
 
 ## 8. 정리
 
-- PR 상태를 먼저 확인하고(`gh pr view <번호> --repo <origin 저장소> --json state`), `MERGED`나 `CLOSED`일 때만 `git worktree remove .claude/worktrees/<이슈번호>`를 실행한다. 사람의 "머지했다"는 말만으로 정리하지 않는다.
-- 리뷰에서 반복된 지적은 `docs/ai-system/metrics.md`의 피드백 기록에 남기고, 2회 이상 반복되면 `CLAUDE.md`나 에이전트 지침 보강을 제안한다.
+- PR 상태를 먼저 확인하고(`gh pr view <번호> --repo <origin 저장소> --json state`), `MERGED`나 `CLOSED`일 때만 worktree를 정리한다. 사람의 "머지했다"는 말만으로 정리하지 않는다.
+  - Orca로 관리하는 worktree는 Orca UI 또는 `orca worktree rm --worktree <식별자>`로 정리한다(현재 세션이 실행 중인 worktree 자체는 삭제하지 않는다).
+  - 일반 `git worktree add`로 만든 worktree는 `git worktree remove <worktree 경로>`로 정리한다.
+- 리뷰에서 반복된 지적은 `docs/ai-system/metrics.md`의 피드백 기록에 남기고, 2회 이상 반복되면 `AGENTS.md`나 에이전트 지침 보강을 제안한다.

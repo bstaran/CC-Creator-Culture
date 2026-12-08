@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_bash.py\"",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/guard_bash.py\"",
             "timeout": 10
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_files.py\"",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/guard_files.py\"",
             "timeout": 10
           }
         ]
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/verify_compile.py\"",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/verify_compile.py\"",
             "timeout": 600,
             "statusMessage": "변경 모듈 컴파일 검증 중"
           }

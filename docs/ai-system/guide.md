@@ -1,16 +1,16 @@
 # AI 개발 하네스 사용 방법
 
-Claude Code에 작업을 위임하는 절차를 상황별로 정리했습니다. 하네스 설계 배경과 전체 구조는 [README.md](README.md)를 먼저 확인합니다.
+AI 에이전트(Claude Code, Antigravity, Codex 등)에 작업을 위임하는 절차를 상황별로 정리했습니다. 하네스 설계 배경과 전체 구조는 [README.md](README.md)를 먼저 확인합니다.
 
 ## 사전 준비
 
 | 준비 사항 | 이유 |
 |---|---|
-| 레포 루트에서 Claude Code 실행 | `CLAUDE.md`를 읽어 빌드 명령, 계층 규칙, 금지 사항을 파악한 상태로 시작합니다 |
+| 레포 루트 또는 Orca worktree에서 AI 에이전트 실행 | `AGENTS.md`와 `.agents/skills/`를 읽어 빌드 명령, 계층 규칙, 금지 사항, 작업 절차를 파악한 상태로 시작합니다 |
 | JDK 21(`java`가 PATH에 없으면 `JAVA_HOME` 지정) | 빌드, 테스트, 작업 종료 시 컴파일 검증에 사용합니다 |
-| `python3` | 안전장치(hook)와 보조 스크립트가 Python으로 작성되어 있습니다 |
+| `python3`(3.9 이상) | 안전장치(hook)와 보조 스크립트가 Python으로 작성되어 있습니다 |
 | Docker | 서비스 통합 테스트(Testcontainers)와 로컬 전체 스택 실행에 필요합니다. 없으면 통합 테스트를 건너뜁니다 |
-| (선택) Antigravity CLI `agy` 설치 및 로그인 | Gemini 문서 교정과 코드 2차 리뷰에 사용합니다. 없으면 해당 단계를 건너뛰며 PR 본문에 그 사실이 남습니다 |
+| (선택) Antigravity CLI `agy` 설치 및 로그인 | Gemini 문서 작성과 교정, 코드 2차 리뷰에 사용합니다. 없으면 해당 단계를 건너뛰며 PR 본문에 그 사실이 남습니다 |
 
 ## 역할 분담
 
@@ -67,11 +67,11 @@ Claude Code에 작업을 위임하는 절차를 상황별로 정리했습니다.
 
 ## 문서 작성과 교정
 
-AI가 작성하는 PR 본문, 이슈 본문, `docs/` 문서, README, 작업 기록 같은 공유 문서는 `/doc-write`로 Gemini가 작성합니다. Claude가 바뀐 내용, 이유, 실행한 명령과 결과 수치, 경로, 링크를 담은 사실 초안을 만들고, Gemini가 `CLAUDE.md`의 "문서 작성" 규칙과 PR 템플릿 등의 양식에 맞춰 글을 씁니다.
+AI가 작성하는 PR 본문, 이슈 본문, `docs/` 문서, README, 작업 기록 같은 공유 문서는 `/doc-write`로 Gemini가 작성합니다. 오케스트레이터가 바뀐 내용, 이유, 실행한 명령과 결과 수치, 경로, 링크를 담은 사실 초안을 만들고, Gemini가 `AGENTS.md`의 "문서 작성" 규칙과 PR 템플릿 등의 양식에 맞춰 글을 씁니다.
 
-작성이 끝나면 `scripts/ai/doc-write.py` 스크립트가 결과물에 사실 초안에 없던 숫자, 백틱 안 내용, 링크, `#번호`가 새로 생기지 않았는지 검사합니다. 검사에 걸리면 이유를 붙여 한 번 다시 작성하게 하며, 다시 걸리면 결과물을 사용하지 않습니다. 이후 Claude는 결과물의 사실만 대조하고 문장은 직접 고치지 않습니다.
+작성이 끝나면 `scripts/ai/doc-write.py` 스크립트가 결과물에 사실 초안에 없던 숫자, 백틱 안 내용, 링크, `#번호`가 새로 생기지 않았는지 검사합니다. 검사에 걸리면 이유를 붙여 한 번 다시 작성하게 하며, 다시 걸리면 결과물을 사용하지 않습니다. 이후 오케스트레이터는 결과물의 사실만 대조하고 문장은 직접 고치지 않습니다.
 
-사람이 직접 쓴 글은 `/doc-review`로 교정합니다. `/doc-write` 작성 기록이나 `/doc-review` 교정 기록이 없는 문서가 있으면 hook이 PR 생성을 막습니다. CI 환경에는 `agy`가 없어 Claude가 직접 글을 작성하고 "건너뜀"으로 기록합니다.
+사람이 직접 쓴 글은 `/doc-review`로 교정합니다. Claude Code와 Antigravity에서는 `/doc-write` 작성 기록이나 `/doc-review` 교정 기록이 없는 문서가 있으면 공통 hook이 PR 생성을 막습니다. hook이 자동 실행되지 않는 에이전트는 PR 생성 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <PR 본문 파일>`로 직접 확인합니다. CI 환경에는 `agy`가 없어 직접 글을 작성하고 "건너뜀"으로 기록합니다.
 
 ```text
 /doc-write PR 본문                  # 사실 초안으로 PR 본문 작성
@@ -90,7 +90,7 @@ AI가 작성하는 PR 본문, 이슈 본문, `docs/` 문서, README, 작업 기�
 
 ## 차단되는 작업
 
-아래 작업은 hook과 CI 설정이 실행 직전에 차단합니다. 차단되면 AI는 우회하지 않고 사유를 보고합니다.
+아래 작업은 Claude Code(`.claude/settings.json`), Antigravity(`.agents/hooks.json`)의 공통 hook(`.agents/hooks/`)과 CI 설정이 실행 직전에 차단합니다. hook이 자동 실행되지 않는 에이전트도 같은 금지 규칙을 직접 지키며, 차단되면 우회하지 않고 사유를 보고합니다.
 
 - PR 머지와 승인, 스펙 승인(`spec: approved`) 라벨 부착
 - `dev`, `main`에 직접 push, 강제 push, 원격 브랜치 삭제, `origin` 외 저장소로 push
@@ -100,8 +100,9 @@ AI가 작성하는 PR 본문, 이슈 본문, `docs/` 문서, README, 작업 기�
 
 ## 작업 중 참고 사항
 
-- **차단 메시지 확인**: AI가 하면 안 되는 위험한 명령이나 금지 작업을 hook이 막은 결과입니다. 규칙을 우회하지 말고 사유를 확인한 뒤, 꼭 필요한 예외라면 `.claude/hooks/`를 수정하는 PR을 엽니다.
-- **종료 전 컴파일 대기**: 커밋하지 않은 Java 변경 사항이 있으면 세션 종료 직전에 컴파일과 포맷 검사가 자동으로 실행됩니다(같은 내용에 대해서는 다시 실행하지 않습니다).
+- **차단 메시지 확인**: AI가 하면 안 되는 위험한 명령이나 금지 작업을 hook이 막은 결과입니다. 규칙을 우회하지 말고 사유를 확인한 뒤, 꼭 필요한 예외라면 `.agents/hooks/`를 수정하는 PR을 엽니다. Codex 등 프로젝트 hook이 자동 실행되지 않는 에이전트는 `AGENTS.md`의 금지 규칙을 직접 지키고 작업 마무리 검증(`spotlessCheck`, `build`, `doc-review.py --check-pr`)을 실행합니다.
+- **Orca worktree 작업**: 이미 Orca가 만든 worktree 안에서 에이전트를 실행했다면 중첩 worktree를 만들지 않고 현재 worktree를 그대로 사용합니다. 별도 격리가 필요하면 `orca worktree create`로 새 worktree를 만듭니다. 코드 수정, 단위 테스트, 빌드, 리뷰는 여러 worktree에서 동시에 진행할 수 있으며, 로컬 전체 스택(`stack-up.sh`)과 성능 측정(`perf-compare.py`)은 Compose 프로젝트명과 포트를 공유하므로 한 번에 worktree 1개에서만 실행합니다. worktree에 `.env`가 없으면 메인 저장소 루트의 `.env`를 자동으로 찾아 넘깁니다.
+- **종료 전 컴파일 대기**: Claude Code와 Antigravity에서는 커밋하지 않은 Java 변경 사항이 있으면 세션 종료 직전에 컴파일과 포맷 검사가 자동으로 실행됩니다(같은 내용에 대해서는 다시 실행하지 않습니다). hook이 자동 실행되지 않는 에이전트는 마무리 전에 `./gradlew :<모듈>:spotlessCheck`와 컴파일, 테스트를 직접 확인합니다.
 - **세션 복구**: 상태 파일(`docs/ai-system/tasks/<이슈번호>.md`)이 남아 있으면 같은 명령(`/bugfix #번호` 등)을 다시 실행해 중단된 단계부터 이어 갑니다.
 - **머지 기준**: AI가 만든 PR도 팀원이 작성한 PR과 같은 기준으로 리뷰한 뒤 직접 머지합니다.
 
