@@ -25,6 +25,9 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    # 리스너가 Acknowledgment를 받아 수동으로 커밋한다. 이 서비스의 모든 @KafkaListener는 처리 후 ack.acknowledge()를 호출해야 한다.
+    listener:
+      ack-mode: manual
 
   cloud:
     openfeign:
