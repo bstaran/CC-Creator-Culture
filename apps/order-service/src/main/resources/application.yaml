@@ -25,6 +25,9 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    # 리스너가 Acknowledgment를 받아 수동으로 커밋한다.
+    listener:
+      ack-mode: manual
 
   cloud:
     openfeign:
