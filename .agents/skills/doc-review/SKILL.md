@@ -14,7 +14,7 @@ AI가 새로 쓰는 글은 `/doc-write`로 Gemini가 쓴다. 이 스킬은 사�
 
 ## 1. 대상 정하기
 
-- **공유 문서만** 대상이다. `.agents/`, `.claude/` 아래 파일(스킬, 에이전트 지침), `AGENTS.md`(`CLAUDE.md` 포함), 모델 프롬프트(`scripts/ai/prompts/`)는 제외한다. 이런 지침 문장은 작업 중인 에이전트가 직접 다듬는다.
+- **공유 문서만** 대상이다. `.agents/`, `.claude/` 아래 파일(스킬, 에이전트 지침), `AGENTS.md`(`CLAUDE.md` 포함), 절차서(`docs/ai-system/playbooks/`), 모델 프롬프트(`scripts/ai/prompts/`)는 제외한다. 이런 지침 문장은 작업 중인 에이전트가 직접 다듬는다.
 - 인자가 비어 있으면 스크립트가 현재 브랜치에서 바뀐 대상 문서를 찾는다(`origin/dev` 기준, 커밋하지 않은 변경 포함).
 - 인자로 파일을 주면 바뀐 대상 문서에 더해 그 파일도 본다(`--only`면 그 파일만). PR 본문, 이슈 본문처럼 파일이 아닌 글은 스크래치 디렉터리에 임시 파일로 저장한 뒤 함께 넘긴다.
 - 비밀 값 파일은 스크립트가 거부한다.
@@ -64,7 +64,8 @@ python3 scripts/ai/doc-review.py --only --full docs/x.md     # 문서 전체 흐
 - 제안을 반영해 내용이 바뀌었으면 수정을 마친 뒤 `python3 scripts/ai/doc-review.py --mark <파일 ...>`로 다시 기록한다. 교정을 받지 않은 문서에는 `--mark`를 쓰지 않는다.
 - 기록할 때 그 내용도 함께 보관한다(`.git/ai-doc-review/`). 교정 뒤 문서를 다시 고치면 기록은 무효가 되지만, 다시 교정할 때는 **그 뒤에 바뀐 줄만** 보낸다.
 - 같은 표기를 계속 잘못 제안하면 용어 사전에 추가한다.
-- PR을 만들 때 Claude Code와 Antigravity에서는 공통 hook이 이 기록을 확인하며(브랜치에서 바뀐 대상 문서와 `--body-file`로 넘긴 PR 본문), 기록이 없으면 `gh pr create`가 차단된다. hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <PR 본문 파일>`로 직접 확인한다.
+- 최종 커밋 검토를 마친 뒤 `python3 scripts/ai/doc-review.py --record-review <검토한 전체 SHA>`로 기록한다. `--check-pr`는 현재 HEAD와 검토 기록, 미해결 컴파일, 미커밋 변경도 확인한다.
+- PR을 만들 때 Claude Code와 Antigravity에서는 공통 hook이 이 기록을 확인하며(브랜치에서 바뀐 대상 문서와 `--body-file`로 넘긴 PR 본문), 기록이 없으면 `gh pr create`가 차단된다. hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --require-pushed --body-file <PR 본문 파일>`로 직접 확인한다.
 
 ## 4. 보고
 

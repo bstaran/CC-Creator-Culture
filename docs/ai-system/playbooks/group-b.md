@@ -14,7 +14,8 @@ flowchart TD
   A -->|"승인"| F["/feature: 요구사항 테스트 고정"]
   F --> I["구현"]
   I --> V["검증: 빌드, 스냅샷, 라우트, 스모크"]
-  V --> R["리뷰: arch + schema (+ event)"]
+  V --> C["구현 커밋"]
+  C --> R["리뷰: arch + schema (+ event)"]
   R --> P["PR, 머지(사람)"]
 ```
 
@@ -47,7 +48,7 @@ flowchart TD
 ```bash
 ./gradlew :libs:common:test --tests '*EventSchemaSnapshotTest'     # 이벤트가 바뀐 경우
 ./gradlew :infra:gateway:test --tests '*GatewayRouteConfigTest'    # 외부 경로가 바뀐 경우
-scripts/ai/stack-up.sh && scripts/ai/smoke-gateway.sh; scripts/ai/stack-down.sh   # 여러 서비스가 걸리거나 라우트, 인증이 바뀐 경우
+scripts/ai/stack-smoke.sh   # 여러 서비스가 걸리거나 라우트, 인증이 바뀐 경우
 ```
 
 - 스택 스모크 테스트를 실행하려면 Docker와 레포 루트 `.env`가 필요하다. 실행할 수 없으면 건너뛰고, 그 사실을 PR에 적는다.
@@ -55,8 +56,9 @@ scripts/ai/stack-up.sh && scripts/ai/smoke-gateway.sh; scripts/ai/stack-down.sh 
 
 ## 5. 리뷰
 
+- 그룹 A와 같이 구현 검증과 커밋을 마친 뒤 리뷰한다. 최종 검토 SHA를 기록한 뒤 PR을 검사한다.
 - 항상 `arch-reviewer`와 `schema-reviewer`에게 병렬로 리뷰를 맡긴다. 이벤트, outbox, Lua, `/internal`이 관련되면 `event-reviewer`도 포함한다.
-- 리뷰어에게 스펙(이슈 본문), worktree 경로, 비교 범위(`origin/dev...HEAD`)를 넘긴다. 리뷰어는 변경 내용을 git으로 직접 읽는다.
+- 리뷰어에게 스펙(이슈 본문), worktree 경로, 검토할 전체 SHA, 비교 범위(`origin/dev...HEAD`)를 넘긴다. 리뷰어는 변경 내용을 git으로 직접 읽는다.
 - 수정 요청은 최대 2회이며, 그 뒤에는 멈추고 보고한다(그룹 A와 같다).
 
 ## 6. PR

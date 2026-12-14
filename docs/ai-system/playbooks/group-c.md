@@ -28,6 +28,7 @@ docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7 -color   # 워�
 - Terraform과 Docker가 모두 없으면 `tf-check.sh`는 건너뛰고(종료 코드 3), PR에서 CI(`ci-aws.yml`) 결과를 확인한다.
 
 ### 리뷰
+- 검증한 변경을 먼저 커밋하고 그룹 A의 리뷰 기록 및 PR 검사 절차를 따른다.
 - `infra-reviewer`는 필수다. 보안 관련 변경(권한, 네트워크, 비밀 값)은 `/security-review`도 실행한다.
 - infra-reviewer가 정리한 "사람이 plan에서 꼭 확인할 항목"을 PR 본문에 옮긴다.
 
@@ -50,6 +51,7 @@ python3 scripts/ai/perf-compare.py compare  <시나리오>   # 변경 후 코드
 scripts/ai/stack-down.sh
 ```
 - 기준선 측정과 비교는 **같은 PC, 같은 스택 구성**에서 진행한다. 로컬 전체 스택과 `perf-compare.py`는 포트 충돌과 자원 경합을 막기 위해 한 번에 worktree 1개에서만 실행한다. 기준선은 `.ai-cache/perf/`에 저장되지만 커밋하지는 않는다.
+- `scenarios/` 아래 로컬 JS 시나리오만 지정한다. 대상 URL과 요청 수가 없는 기존 기준선은 다시 측정한다. k6 실행 오류, 요청 0건, 필수 지표 오류는 검증 불가(2)이며, 유효한 결과에서 허용치를 넘으면 회귀(1)다.
 - 측정 결과 표를 상태 파일과 PR 본문에 그대로 붙인다.
 - 개선 작업이라면 원인 분석 근거(쿼리 수, 로그, 지표)를 함께 남긴다. 코드를 변경할 때는 그룹 A 절차(기존 테스트 통과, arch-reviewer)도 따른다.
 

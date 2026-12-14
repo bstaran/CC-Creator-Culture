@@ -23,6 +23,7 @@ argument-hint: "#<이슈번호> | <시나리오 경로> [--runs 3] [--tolerance 
 
 - 기준선 커밋의 코드로 스택을 띄운다(worktree를 쓰면 그 worktree에서 `stack-up.sh`를 실행한다).
 - `python3 scripts/ai/perf-compare.py baseline <시나리오> --runs <N>`
+- 실행 오류, 잘못된 지표, 요청 0건, 로컬 대상 정보가 없는 기준선은 검증 불가(종료 코드 2)다. 회귀(1)와 구분하고 정상 측정 후에만 비교한다.
 - 같은 기준선이 이미 있으면(`perf-compare.py show`) 커밋과 측정 시각을 확인하고 재사용 여부를 정한다.
 
 ## 3. 변경과 비교

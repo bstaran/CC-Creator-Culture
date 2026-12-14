@@ -62,27 +62,40 @@
 ```
 
 - `libs/common`을 바꿨다면 의존하는 서비스도 모두 검증한다.
-- 리팩토링: 기준 테스트와 기존 테스트가 모두 통과해야 한다. 테스트 수와 건너뜀 수가 줄지 않았는지 확인한다.
+- 리팩토링: 기준 테스트와 기존 테스트가 모두 통과해야 한다. 테스트 수가 줄거나 건너뜀 수가 늘지 않았는지 확인한다.
 - 버그 수정: 3단계에서 실패하던 재현 테스트가 통과하고, 기존 테스트가 모두 통과해야 한다.
 - ArchUnit 동결 저장소(`archunit_store`)가 바뀌었다면 위반이 **줄어든** 경우만 허용하고 함께 커밋한다.
-- 실패하면 `implementer`에게 실패 내용을 넘겨 다시 맡긴다. 같은 원인으로 2회 실패하면 한 단계 강한 모델로 전환하고(Claude Code는 `implementer`를 `model: opus`로 호출, 다른 에이전트는 상위 추론 모델로 재시도), 그래도 실패하면 멈추고 보고한다.
+- 실패하면 `implementer`에게 실패 내용을 넘겨 다시 맡긴다. 같은 방법으로 2회 실패하면 멈추고 원인과 미해결 범위를 보고한다.
+
+### 구현 커밋과 검토 범위
+
+검증한 변경은 오케스트레이터가 커밋한다. 추적하지 않은 파일까지 `git status --short`로 확인하고 변경이 남으면 리뷰를 시작하지 않는다. `git rev-parse HEAD`의 전체 SHA를 보관하고 `git diff --stat origin/dev...HEAD`에 실제 구현이 포함됐는지 확인한다. 수정 요청을 반영할 때도 검증과 커밋을 먼저 한다.
 
 ## 6. 리뷰
 
 - 항상 `arch-reviewer`를 호출한다. Kafka 이벤트, outbox, 이벤트 소비자, Redis Lua, `/internal` API가 diff에 포함되면 `event-reviewer`도 병렬로 호출한다.
-- 리뷰어에게 넘기는 것: 트랙과 기준(이슈 번호, 기준 테스트 이름), worktree 경로, 비교 범위(`origin/dev...HEAD`). 리뷰어는 `git -C <worktree> diff origin/dev...HEAD`로 변경 내용을 직접 읽는다. diff를 프롬프트에 옮겨 붙이지 않는다.
+- 리뷰어에게 넘기는 것: 트랙과 기준(이슈 번호, 기준 테스트 이름), worktree 경로, 검토할 전체 SHA, 비교 범위(`origin/dev...HEAD`). 리뷰어는 `git -C <worktree> diff origin/dev...HEAD`로 변경 내용을 직접 읽는다. diff를 프롬프트에 옮겨 붙이지 않는다.
 - "차단" 지적이 있으면 4단계로 돌아간다. **수정 요청은 최대 2회다**. 3회째에도 차단이 남으면 멈추고 사람에게 보고한다.
 - "권고"는 반영 여부를 오케스트레이터가 판단하고, 반영하지 않은 권고는 PR 본문 참고사항에 적는다.
 - 역할별 1차 리뷰어를 통과하면 다른 모델의 2차 의견을 받는다. Claude나 Codex 등 Gemini 외의 에이전트가 구현했을 때는 `/gemini-review`(인자 없음)를 실행하고, 이미 Gemini 기반 에이전트가 구현했다면 다른 에이전트/모델(예: Claude, Codex)로 교차 리뷰한다. 타당한 `blocker`, `major` 지적은 고치고 5단계 검증을 다시 실행한다. 2차 리뷰는 한 번만 실행하고, 판정 결과(또는 도구가 없어 건너뛴 사실)는 PR 본문 참고사항에 적는다.
 
 ## 7. PR
 
-PR을 만들기 직전에 `/doc-write`로 공유 문서 작성을 Gemini에 맡긴다. 오케스트레이터는 변경 내용, 이유, 실행한 명령과 결과 수치, 반영하지 않은 리뷰 지적을 담은 사실 초안을 만들어 PR 본문(`--template .github/pull_request_template.md`)과 상태 파일(`--target`)을 작성하게 한다. 사람이 직접 쓴 문서는 `/doc-review`로 교정한다(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외). 이어서 결과물의 사실관계만 대조한 뒤 커밋한다. `agy`를 사용할 수 없으면 직접 작성하고 `--mark-skipped`로 기록하며, 이 사실을 PR 참고사항에 적는다. Claude Code와 Antigravity에서는 작성 또는 교정 기록이 없는 공유 문서가 있으면 공통 hook이 `gh pr create`를 막고, hook이 자동 실행되지 않는 에이전트는 PR을 만들기 전에 `python3 scripts/ai/doc-review.py --check-pr --body-file <본문 파일>`로 직접 확인한다. PR 본문은 반드시 `--body-file`로 넘긴다.
+공유 문서와 PR 본문은 `/doc-write`로 작성하고 사람이 쓴 문서는 `/doc-review`로 교정한다. `agy`를 사용할 수 없으면 직접 작성하고 `--mark-skipped`로 기록한다. 생략 사유는 PR 참고사항에 남긴다.
+
+1. 상태 파일과 공유 문서의 사실관계를 확인하고 커밋한다. 리뷰 후 커밋이 추가됐다면 해당 변경도 검토한다. 구현 변경은 검증과 역할별 리뷰를 다시 거친다.
+2. 리뷰어가 확인한 전체 SHA로 검토 기록을 남긴다. 작업 트리가 깨끗해야 하며, 미해결 컴파일 기록은 `python3 .agents/hooks/verify_compile.py < /dev/null`로 재검증한다.
+3. 테스트 결과에 `검증 상태 = 완료`, `검증 상태 = 생략`, `검증 상태 = 검증 불가` 중 하나를 한 줄로 적는다. 필수 검사를 실행할 수 없으면 검증 불가로 기록한다. 허용된 검사를 생략했다면 해당 항목과 사유를 덧붙인다. 실패한 검사는 수정한 뒤 재실행한다.
+4. 아래 순서로 로컬 검사, push, 원격 대조를 진행한다. 각 명령이 실패하면 다음 단계로 넘어가지 않는다. 아래 예시는 리뷰 시점에 보관한 `REVIEWED_SHA`와 PR 본문 파일이 필요하다.
 
 ```bash
-git push -u origin <브랜치>
-gh pr create --repo <origin 저장소> --base dev --title "<type>(<scope>): <요약>" --body-file <본문 파일> --label "<이슈의 트랙 라벨>" --label "ai: generated"
+python3 scripts/ai/doc-review.py --record-review "$REVIEWED_SHA"
+python3 scripts/ai/doc-review.py --check-pr --body-file .ai-cache/pr.md
+git push -u origin HEAD
+python3 scripts/ai/doc-review.py --check-pr --require-pushed --body-file .ai-cache/pr.md
 ```
+
+검토한 SHA, 로컬 HEAD, 원격 브랜치가 일치해야 한다. 제출 전 승인이 필요한 환경에서는 제목, 본문, 담당자, 라벨과 연결 이슈를 제시해 승인을 받는다. `dev` 대상의 PR을 만들고 작성자를 담당자로 지정한다. PR 본문은 `--body-file`로 넘긴다. Claude Code와 Antigravity는 `gh pr create` 직전에도 hook으로 검사한다.
 
 - 라벨: 연결된 이슈의 트랙 라벨(`type: bug`, `type: refactor`, `type: feature`, `type: infra`, `type: perf`)을 그대로 붙인다. AI 작업 체계 자체를 바꾸는 PR에는 `area: ai-system`을 붙인다. AI가 만든 PR에는 모두 `ai: generated`를 붙인다(주간 지표의 무수정 승인율 계산에 쓴다).
 - 본문은 `.github/pull_request_template.md` 양식을 따른다. "테스트 결과"에는 실제 실행한 명령과 결과(통과 수, 건너뜀 수)를 적고, 버그 수정이면 수정 전 실패 메시지도 함께 적는다. "관련 이슈"에는 `Closes #<번호>`를 적는다.
