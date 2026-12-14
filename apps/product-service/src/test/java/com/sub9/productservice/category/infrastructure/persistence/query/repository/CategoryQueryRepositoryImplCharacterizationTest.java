@@ -97,6 +97,14 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
         entityManager.clear();
     }
 
+    private static List<UUID> categoryIdsOf(List<ProductCategoryIdsResponse> result, UUID productId) {
+        return result.stream()
+                .filter(response -> response.productId().equals(productId))
+                .findFirst()
+                .orElseThrow()
+                .categoryIds();
+    }
+
     private void setHashtagCreatedAt(Hashtag hashtag, Instant createdAt) {
         entityManager.createNativeQuery("UPDATE p_hashtags SET created_at = :createdAt WHERE id = :id")
                 .setParameter("createdAt", Timestamp.from(createdAt))
@@ -123,7 +131,19 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
             deleted = deletedCategory("d");
             inactive = inactiveCategory("e");
             merged = mergedCategory("f", a.getId());
+            // 키워드와 맞지 않는 활성 카테고리. 카운트 쿼리에도 키워드 조건이 걸리는지 데이터와 무관하게 확인한다
+            entityManager.persist(Category.create("nomatch" + UUID.randomUUID(), null));
             flushAndClear();
+        }
+
+        @Test
+        @DisplayName("키워드는 이름 중간의 부분 문자열과도 대소문자를 무시하고 일치하며 카운트도 같은 조건이다")
+        void keywordMatchesSubstringIgnoringCase() {
+            Page<CategoryResponse> page = categoryQueryRepository.searchCategories(
+                    prefix.substring(3).toUpperCase() + "-", PageRequest.of(0, 2, Sort.by("name")));
+
+            assertThat(page.getContent()).extracting(CategoryResponse::id).containsExactly(a.getId(), b.getId());
+            assertThat(page.getTotalElements()).isEqualTo(3);
         }
 
         @Test
@@ -194,6 +214,12 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
                         .contains(a.getId(), b.getId(), c.getId())
                         .doesNotContain(deleted.getId(), inactive.getId(), merged.getId());
                 assertThat(page.getTotalElements()).isEqualTo(page.getContent().size());
+
+                // 첫 페이지가 가득 차서 카운트 쿼리가 실행되는 경로도 같은 전체 개수를 낸다
+                Page<CategoryResponse> small = categoryQueryRepository.searchCategories(
+                        keyword, PageRequest.of(0, 1));
+                assertThat(small.getContent()).hasSize(1);
+                assertThat(small.getTotalElements()).isEqualTo(page.getContent().size());
             }
         }
 
@@ -302,9 +328,10 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
             entityManager.flush();
 
             Instant base = Instant.parse("2026-01-01T00:00:00Z");
-            setHashtagCreatedAt(h1, base);
-            setHashtagCreatedAt(h2, base.plusSeconds(60));
-            setHashtagCreatedAt(h3, base.plusSeconds(120));
+            // 생성일 순서(h2 < h3 < h1)를 이름 순서(h1 < h2 < h3)와 다르게 두어 정렬 기준을 구분한다
+            setHashtagCreatedAt(h1, base.plusSeconds(120));
+            setHashtagCreatedAt(h2, base);
+            setHashtagCreatedAt(h3, base.plusSeconds(60));
             flushAndClear();
         }
 
@@ -314,9 +341,9 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
             List<HashtagResponse> result = categoryQueryRepository.findHashtagsByCategoryId(category.getId());
 
             assertThat(result).containsExactly(
+                    new HashtagResponse(h1.getId(), prefix + "-h1", 0L),
                     new HashtagResponse(h3.getId(), prefix + "-h3", 0L),
-                    new HashtagResponse(h2.getId(), prefix + "-h2", 0L),
-                    new HashtagResponse(h1.getId(), prefix + "-h1", 0L));
+                    new HashtagResponse(h2.getId(), prefix + "-h2", 0L));
         }
 
         @Test
@@ -380,7 +407,7 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
             assertThat(byNameDesc.getContent()).extracting(HashtagResponse::id)
                     .containsExactly(h3.getId(), h2.getId(), h1.getId());
             assertThat(byCreatedAtAsc.getContent()).extracting(HashtagResponse::id)
-                    .containsExactly(h1.getId(), h2.getId(), h3.getId());
+                    .containsExactly(h2.getId(), h3.getId(), h1.getId());
         }
     }
 
@@ -424,17 +451,22 @@ class CategoryQueryRepositoryImplCharacterizationTest extends AbstractIntegratio
             entityManager.persist(deletedLink);
             entityManager.persist(HashtagProduct.create(hC, p2));
 
+            UUID p4 = UUID.randomUUID();
+            Hashtag hD = hashtag("hD");
+            link(cat2, hD, CategoryHashtagStatus.MERGED);
+            entityManager.persist(HashtagProduct.create(hD, p4));
+
             HashtagProduct deletedHashtagProduct = HashtagProduct.create(hA, p3);
             deletedHashtagProduct.delete(UUID.randomUUID());
             entityManager.persist(deletedHashtagProduct);
             flushAndClear();
 
             List<ProductCategoryIdsResponse> result =
-                    categoryQueryRepository.findCategoryIdsByProductIds(List.of(p1, p2, p3, UUID.randomUUID()));
+                    categoryQueryRepository.findCategoryIdsByProductIds(List.of(p1, p2, p3, p4, UUID.randomUUID()));
 
-            assertThat(result).hasSize(1);
-            assertThat(result.get(0).productId()).isEqualTo(p1);
-            assertThat(result.get(0).categoryIds()).containsExactlyInAnyOrder(cat1.getId(), cat2.getId());
+            assertThat(result).extracting(ProductCategoryIdsResponse::productId).containsExactlyInAnyOrder(p1, p4);
+            assertThat(categoryIdsOf(result, p1)).containsExactlyInAnyOrder(cat1.getId(), cat2.getId());
+            assertThat(categoryIdsOf(result, p4)).containsExactly(cat2.getId());
         }
 
         @Test

@@ -12,6 +12,8 @@ import com.sub9.productservice.product.domain.model.Sku;
 import com.sub9.productservice.product.domain.model.Stock;
 import com.sub9.productservice.support.AbstractIntegrationTest;
 import jakarta.persistence.EntityManager;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -80,6 +82,21 @@ class ProductQueryRepositoryCharacterizationTest extends AbstractIntegrationTest
         .executeUpdate();
   }
 
+  private void setCreatedAt(Product product, Instant createdAt) {
+    entityManager
+        .createNativeQuery("UPDATE p_products SET created_at = :createdAt WHERE id = :id")
+        .setParameter("createdAt", Timestamp.from(createdAt))
+        .setParameter("id", product.getId())
+        .executeUpdate();
+  }
+
+  private Product unrelatedProduct() {
+    Product product = Product.create(creatorId, "nomatch" + UUID.randomUUID(), "설명");
+    entityManager.persist(product);
+    defaultSku(product, 1000L, 1);
+    return product;
+  }
+
   private void flushAndClear() {
     entityManager.flush();
     entityManager.clear();
@@ -98,7 +115,15 @@ class ProductQueryRepositoryCharacterizationTest extends AbstractIntegrationTest
     defaultSku(suspended, 4000L, 4);
     Product deleted = product("deleted");
     defaultSku(deleted, 5000L, 5);
+    // 키워드와 맞지 않는 상품. 카운트 쿼리에도 검색 조건이 걸리는지 데이터와 무관하게 확인한다
+    unrelatedProduct();
     entityManager.flush();
+    Instant base = Instant.parse("2026-01-01T00:00:00Z");
+    setCreatedAt(first, base);
+    setCreatedAt(second, base.plusSeconds(60));
+    setCreatedAt(inactive, base.plusSeconds(120));
+    setCreatedAt(suspended, base.plusSeconds(180));
+    setCreatedAt(deleted, base.plusSeconds(240));
     changeStatus(inactive, ProductStatus.INACTIVE);
     changeStatus(suspended, ProductStatus.SUSPENDED);
     markDeleted(deleted);
@@ -134,18 +159,29 @@ class ProductQueryRepositoryCharacterizationTest extends AbstractIntegrationTest
     Product otherDeleted = Product.create(creatorId, "other" + UUID.randomUUID(), "설명");
     entityManager.persist(otherDeleted);
     defaultSku(otherDeleted, 1000L, 1);
+    unrelatedProduct();
     entityManager.flush();
+    Instant base = Instant.parse("2026-01-01T00:00:00Z");
+    setCreatedAt(byName, base);
+    setCreatedAt(other, base.plusSeconds(60));
     markDeleted(otherDeleted);
     flushAndClear();
 
+    Set<UUID> metadataProductIds = Set.of(other.getId(), otherDeleted.getId());
     Page<ProductInfo> page =
-        productQueryRepository.searchProducts(
-            prefix, Set.of(other.getId(), otherDeleted.getId()), PageRequest.of(0, 10));
+        productQueryRepository.searchProducts(prefix, metadataProductIds, PageRequest.of(0, 10));
+    // 첫 페이지가 가득 차서 카운트 쿼리가 실행되는 경로
+    Page<ProductInfo> firstOfOne =
+        productQueryRepository.searchProducts(prefix, metadataProductIds, PageRequest.of(0, 1));
 
     assertThat(page.getContent())
         .extracting(ProductInfo::productId)
         .containsExactly(other.getId(), byName.getId());
     assertThat(page.getTotalElements()).isEqualTo(2);
+    assertThat(firstOfOne.getContent())
+        .extracting(ProductInfo::productId)
+        .containsExactly(other.getId());
+    assertThat(firstOfOne.getTotalElements()).isEqualTo(2);
   }
 
   @Test
