@@ -1,6 +1,6 @@
 # AI 개발 하네스 지표
 
-지표 정의는 [plan.md](plan.md) 11장에 있습니다. 측정값은 이 문서에 누적 기록하며, 새 기록은 위에 추가하고 이전 기록은 지우지 않습니다. 주요 요약은 [README.md](README.md)의 "검증 결과"에 있습니다.
+현재 계산식은 [운영 절차](playbooks/operations.md)에 있습니다. 초기 정의는 [plan.md](plan.md) 11장에 있습니다. 측정값은 이 문서에 누적 기록하며, 새 기록은 위에 추가하고 이전 기록은 지우지 않습니다. 주요 요약은 [README.md](README.md)의 "검증 결과"에 있습니다.
 
 ## 월간 리뷰
 
@@ -13,8 +13,20 @@
 
 | 일자 | 이슈 / PR | 트랙 | 결과 | 리뷰 회차 | 수동 수정 | 발견한 시스템 결함 |
 |---|---|---|---|---|---|---|
-| 2026-11-20 | [#7](https://github.com/bstaran/CC-Creator-Culture/issues/7) / [PR #15](https://github.com/bstaran/CC-Creator-Culture/pull/15) | 리팩토링(그룹 A) | 특성 테스트 5개 선행 커밋, 리팩토링 전후 786개 통과(건너뜀 1), 테스트 파일과 동결 목록 변경 없음 | 1(구조, 이벤트, Gemini 모두 통과, 차단 0) | 머지 대기 | 리뷰어에게 diff 내용 대신 diff 명령만 전달(리뷰어는 git을 실행할 수 없음), implementer가 빌드 종료 코드를 확인하지 못함 |
+| 2026-12-14 | [#8](https://github.com/bstaran/CC-Creator-Culture/issues/8) / [PR #25](https://github.com/bstaran/CC-Creator-Culture/pull/25) | 리팩토링(그룹 A) | PR 작업 기록상 보강한 조회 테스트 35건이 변경 전후 통과했고 상품 서비스 CI가 성공했습니다 | 검토 후 특성 테스트 보강 | 진행 중 | 12월 15일 기준 미머지 |
+| 2026-12-09 | [#6](tasks/6.md) / [PR #24](https://github.com/bstaran/CC-Creator-Culture/pull/24) | 버그 수정(그룹 A) | 수정 전 실패한 재현 테스트 2건 통과, 전체 788건 중 실패 0건, 건너뜀 1건 | 구조와 이벤트 리뷰 후 주석 보완, Gemini 지적 없음 | 12월 13일 머지, PR 생성 후 추가 커밋 없음 | 후속 검토 범위는 작업 기록에 기재 |
+| 2026-11-20 | [#7](https://github.com/bstaran/CC-Creator-Culture/issues/7) / [PR #15](https://github.com/bstaran/CC-Creator-Culture/pull/15) | 리팩토링(그룹 A) | 특성 테스트 5개 선행 커밋, 리팩토링 전후 786건 중 실패 0건, 건너뜀 1건, 테스트 파일과 동결 목록 변경 없음 | 1(구조, 이벤트, Gemini 모두 통과, 차단 0) | 12월 7일 머지, PR 생성 후 추가 커밋 없음 | 리뷰어에게 diff 내용 대신 diff 명령만 전달(리뷰어는 git을 실행할 수 없음), implementer가 빌드 종료 코드를 확인하지 못함 |
 | 2026-11-19 | [#5](https://github.com/bstaran/CC-Creator-Culture/issues/5) / [PR #9](https://github.com/bstaran/CC-Creator-Culture/pull/9) | 버그 수정(그룹 A) | 재현 테스트 4/15 실패 → 수정 후 15/15, gateway 67건 통과 | 1(통과, 차단 0, 권고 6) | 없음(PR 생성 후 커밋 없이 머지) | Spotless worktree 미지원(8.10.4로 해결), test-writer 빈 보고와 들여쓰기 불일치, implementer 수치 근거 부족(지침 보강) |
+
+## 주간 리포트 재집계 결과
+
+[12월 14일 리포트](https://github.com/bstaran/CC-Creator-Culture/issues/26)의 집계 기간인 12월 7일부터 13일까지를 새 계산식으로 다시 확인했습니다. 당시 무수정 승인으로 표시한 PR #15와 #24에는 GitHub 승인 리뷰가 없었습니다.
+
+| AI PR | 무수정 머지 | 무수정 승인 | GitHub 리뷰 수행 | 검증 생략률 | 검증 상태 미확인 |
+|---:|---:|---:|---:|---|---:|
+| 6건 | 2/6 | 0/6 | 0/6 | 산출 불가 | 6건 |
+
+기존 PR에는 검증 상태를 별도 줄에 기록하지 않았습니다. 이 수치만으로 실제 테스트를 생략했는지 판단할 수 없습니다. 역할별 로컬 리뷰와 일반 댓글은 GitHub 리뷰 수행률에 포함하지 않습니다.
 
 ## 문서 교정(`/doc-review`) 측정
 
