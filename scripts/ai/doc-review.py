@@ -25,7 +25,7 @@
     doc-write.py로 Gemini가 쓴 글은 "written"으로 기록되며, 교정 기록과 같이 인정한다.
     python3 scripts/ai/doc-review.py --mark <파일 ...>      # 제안을 반영한 뒤, 반영한 내용으로 다시 기록
     python3 scripts/ai/doc-review.py --record-review <검토한 전체 SHA>
-    python3 scripts/ai/doc-review.py --check-pr [--base dev] [--head <브랜치>] [--body-file <PR 본문>]
+    python3 scripts/ai/doc-review.py --check-pr [--require-pushed] [--base dev] [--head <브랜치>] [--body-file <PR 본문>]
 
 종료 코드: 0 완료, 3 agy를 쓸 수 없어 건너뜀, 2 잘못된 입력, 1 교정 기록 없는 파일 있음(--check-pr)
 """
@@ -429,6 +429,7 @@ def main() -> int:
     modes.add_argument("--check-pr", action="store_true", help="PR에 들어갈 문서의 교정 기록 확인")
     parser.add_argument("--base", default=DEFAULT_BASE)
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--require-pushed", action="store_true", help="제출 직전 origin의 PR 대상 SHA 확인")
     parser.add_argument("--body-file")
     args = parser.parse_args()
 
@@ -436,6 +437,15 @@ def main() -> int:
         status = review_gate(args.base, args.head, args.record_review)
         if status or args.record_review is not None:
             return status
+        if args.require_pushed:
+            branch = git_out("symbolic-ref", "--short", "HEAD") if args.head == "HEAD" else args.head
+            ref = "refs/heads/" + branch
+            result = subprocess.run(["git", "ls-remote", "--exit-code", "--refs", "origin", ref],
+                                    capture_output=True, text=True, check=True, timeout=15,
+                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+            if result.stdout.strip() != git_out("rev-parse", "HEAD") + "\t" + ref:
+                print("origin의 PR 대상과 검토한 커밋이 다르다. push 상태를 확인한다.")
+                return 1
         return check_pr(args.base, args.head, args.body_file)
     if args.mark:
         entries = []
@@ -554,6 +564,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (subprocess.CalledProcessError, OSError) as exc:
+    except (subprocess.SubprocessError, OSError) as exc:
         print(f"검증 불가. 저장소와 기준 브랜치를 확인한다. {exc}", file=sys.stderr)
         sys.exit(2)

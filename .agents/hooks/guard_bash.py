@@ -119,7 +119,7 @@ def check_pr_doc_review(argv: list[str]) -> None:
     if option_value(argv, "--body", "-b") is not None or "--fill" in argv or "-f" in argv:
         block("PR 본문은 `--body-file <파일>`로 넘긴다. 본문 파일은 `/doc-write`로 쓴 뒤 PR을 만든다.")
     body_file = option_value(argv, "--body-file", "-F")
-    cmd = [sys.executable, DOC_REVIEW_SCRIPT, "--check-pr",
+    cmd = [sys.executable, DOC_REVIEW_SCRIPT, "--check-pr", "--require-pushed",
            "--base", option_value(argv, "--base", "-B") or "dev",
            "--head", option_value(argv, "--head", "-H") or "HEAD"]
     if not body_file:

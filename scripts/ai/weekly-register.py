@@ -49,11 +49,14 @@ def register(issue, existing, create):
     result = []
     for key, (title, label, lines) in selected(issue["body"]).items():
         marker = f"<!-- weekly:{issue['number']}:{key} -->"
-        number = next((item["number"] for item in existing if marker in (item.get("body") or "")
-                       or item["title"] == title), None)
+        number = next((item["number"] for item in existing if marker in (item.get("body") or "")), None)
+        if number is None:
+            number = next((item["number"] for item in existing
+                           if item.get("state") == "open" and item["title"] == title), None)
         if number is None:
             body = f"주간 리포트 #{issue['number']}에서 선택한 항목입니다.\n\n" + "\n".join(lines)
             number = create(title, body + "\n\n" + marker, [label, "source: scan"])
+            existing.append(dict(number=number, title=title, state="open", body=marker))
         result.append(f"{key} → #{number}")
     return "\n".join(result) or "체크한 후보가 없어 등록하지 않았습니다."
 
