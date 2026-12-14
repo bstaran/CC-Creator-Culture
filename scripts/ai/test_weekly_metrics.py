@@ -7,6 +7,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("weekly_metrics", os.path.join(HERE, "weekly-metrics.py"))
@@ -106,6 +107,46 @@ class RenderTest(unittest.TestCase):
 
     def render(self, prs=(), opened=(), backlog=()):
         return wm.render("2026-11-13", "2026-11-19", list(prs), list(opened), list(backlog), {}, False)
+
+    def test_unreviewedMergeDoesNotCountAsApproval(self):
+        out = self.render(prs=[pr(labels=[wm.AI_LABEL])])
+        self.assertIn("무수정 머지율 | 무수정 승인율 | 리뷰 수행률 | 검증 생략률", out)
+        self.assertIn("| 미분류 | 1/1 | 0/1 | 0/1 | - | 0 | 1 |", out)
+
+    def test_reviewRatesCountDistinctAiPrsBeforeMerge(self):
+        labels = ["type: bug", wm.AI_LABEL]
+        after_merge = [{"state": state, "submittedAt": "2026-11-19T04:00:01Z"}
+                       for state in ("APPROVED", "CHANGES_REQUESTED")]
+        prs = [
+            pr(1, labels, reviews=["APPROVED", "APPROVED"]),
+            pr(2, labels, reviews=["COMMENTED"]),
+            pr(3, labels, reviews=["CHANGES_REQUESTED", "APPROVED"]),
+            pr(4, labels, reviews=["APPROVED"], commits=["2026-11-19T02:00:00Z"]),
+            dict(pr(5, labels), reviews=after_merge),
+            pr(6, labels, reviews=["PENDING", "DISMISSED"]),
+            pr(7, ["type: bug"], reviews=["APPROVED"]),
+        ]
+        self.assertEqual(wm.changes_requested(prs[4]), 0)
+        self.assertIn("| 버그 수정 | 4/6 | 1/6 | 4/6 |", self.render(prs))
+
+    def test_skipRateSeparatesUnavailableAndUnknownStatus(self):
+        bodies = ["## 테스트\r\n검증 상태 = 완료\r\n", "검증 상태 = 생략", "검증 상태 = 검증 불가",
+                  None, "예시 검증 상태 = 생략", "검증 상태 = 완료\n검증 상태 = 생략", "검증 상태 = 보류"]
+        prs = [dict(pr(i, [wm.AI_LABEL]), body=b) for i, b in enumerate(bodies, start=1)]
+        self.assertIn("| 미분류 | 7/7 | 0/7 | 0/7 | 1/3 | 1 | 4 |", self.render(prs))
+
+    def test_fetchRequestsVerificationEvidence(self):
+        def fake_gh(args):
+            if args[0] == "issue":
+                return []
+            data = dict(pr(labels=[wm.AI_LABEL]), body="검증 상태 = 생략")
+            fields = args[args.index("--json") + 1].split(",")
+            record = {key: data.get(key) for key in fields}
+            return [record] if args[1] == "list" else record
+
+        with patch.object(wm, "gh_json", side_effect=fake_gh):
+            prs, *_ = wm.fetch("me/CC", "dev", "2026-11-13", "2026-11-19")
+        self.assertEqual(prs[0].get("body"), "검증 상태 = 생략")
 
     def test_aiSystemIssuesAreCounted(self):
         out = self.render(opened=[self.issue(1, "area: ai-system")], backlog=[self.issue(1, "area: ai-system")])
