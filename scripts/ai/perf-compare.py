@@ -13,7 +13,9 @@
 """
 import argparse
 import json
+import math
 import os
+from pathlib import Path
 import statistics
 import subprocess
 import sys
@@ -23,20 +25,66 @@ ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=Tr
 CACHE = os.path.join(ROOT, ".ai-cache", "perf")
 COMPOSE = ["docker", "compose", "-f", os.path.join(ROOT, "load-test", "docker-compose.yml")]
 
+LOCAL_URLS = {
+    "BASE_URL": "http://gateway:8080",
+    "SMOKE_URL": "http://gateway:8080/api/v1/products",
+    "EMBED_URL": "http://embedding-service:8000/embed",
+    "K6_PROMETHEUS_RW_SERVER_URL": "http://prometheus:9090/api/v1/write",
+}
+
+
+def validate_sample(sample: dict) -> None:
+    if not isinstance(sample, dict) or sample.get("k6_exit") != 0:
+        raise ValueError("k6 실행이 정상적으로 끝나지 않았다")
+    for key in ("p95_ms", "fail_rate", "rps", "count", "p50_ms"):
+        value = sample.get(key)
+        if key == "p50_ms" and value is None:
+            continue
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{key} 측정값이 없거나 잘못되었다")
+        if key in ("p95_ms", "rps", "count") and value == 0:
+            raise ValueError(f"{key} 측정값이 0이다")
+    if sample["fail_rate"] > 1 or not float(sample["count"]).is_integer():
+        raise ValueError("실패율 또는 요청 수가 올바르지 않다")
+
+
+def medians(results: list[dict]) -> dict:
+    if not isinstance(results, list) or not results:
+        raise ValueError("측정 결과가 없다")
+    for result in results:
+        validate_sample(result)
+    values = {key: statistics.median(r[key] for r in results) for key in ("p95_ms", "fail_rate", "rps")}
+    p50 = [r["p50_ms"] for r in results if r.get("p50_ms") is not None]
+    values["p50_ms"] = statistics.median(p50) if p50 else None
+    return values
+
+
+def read_baseline(path: str, scenario: str) -> dict:
+    with open(path, encoding="utf-8") as fh:
+        base = json.load(fh)
+    if (not isinstance(base, dict) or base.get("scenario") != scenario or not base.get("git")
+            or base.get("urls") != LOCAL_URLS or base.get("median") != medians(base.get("runs"))):
+        raise ValueError("로컬 대상과 측정값을 확인할 수 없다. 기준선을 다시 측정한다")
+    return base
+
 
 def run_once(scenario: str, index: int) -> dict:
     """k6를 한 번 실행하고 요약 지표를 돌려준다."""
     export_rel = f".perf-summary-{os.getpid()}-{index}.json"   # load-test/ 아래(/scripts로 마운트됨)
     export_host = os.path.join(ROOT, "load-test", export_rel)
-    cmd = COMPOSE + ["run", "--rm", "-e", "TARGET=local", "k6", "run", "--quiet",
-                     "--summary-export", f"/scripts/{export_rel}", scenario]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    cmd = COMPOSE + ["run", "--rm", "-e", "TARGET=local"]
+    for key, url in LOCAL_URLS.items():
+        cmd.extend(["-e", f"{key}={url}"])
+    cmd.extend(["k6", "run", "--quiet", "--max-redirects", "0", "--summary-export", f"/scripts/{export_rel}", scenario])
+    env = dict(os.environ, K6_NETWORK="cc-service-apps_default")
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
     try:
+        if proc.returncode:
+            raise RuntimeError(f"k6 실행 실패(종료 코드 {proc.returncode})")
         with open(export_host, encoding="utf-8") as fh:
             summary = json.load(fh)
     except (OSError, json.JSONDecodeError):
-        tail = (proc.stderr or proc.stdout)[-800:]
-        raise RuntimeError(f"k6 요약을 읽지 못했다(종료 코드 {proc.returncode}).\n{tail}")
+        raise RuntimeError("k6 요약을 읽지 못했다")
     finally:
         if os.path.exists(export_host):
             os.remove(export_host)
@@ -49,7 +97,8 @@ def run_once(scenario: str, index: int) -> dict:
         "p50_ms": dur.get("med"),
         "fail_rate": failed.get("value", failed.get("rate")),
         "rps": reqs.get("rate"),
-        "k6_exit": proc.returncode,   # threshold 실패 시 0이 아닐 수 있다(지표는 그대로 쓴다)
+        "count": reqs.get("count"),
+        "k6_exit": proc.returncode,
     }
 
 
@@ -57,12 +106,12 @@ def measure(scenario: str, runs: int) -> dict:
     results = []
     for i in range(runs):
         print(f"[perf] {scenario} 실행 {i + 1}/{runs}...", file=sys.stderr)
-        results.append(run_once(scenario, i))
-        time.sleep(5)   # 실행 간 간격(잔여 부하 완화)
-    def med(key):
-        values = [r[key] for r in results if r[key] is not None]
-        return statistics.median(values) if values else None
-    return {"scenario": scenario, "runs": results, "median": {k: med(k) for k in ("p95_ms", "p50_ms", "fail_rate", "rps")},
+        sample = run_once(scenario, i)
+        validate_sample(sample)
+        results.append(sample)
+        if i + 1 < runs:
+            time.sleep(5)
+    return {"scenario": scenario, "urls": LOCAL_URLS, "runs": results, "median": medians(results),
             "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "git": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()}
 
@@ -84,22 +133,26 @@ def main() -> int:
     parser.add_argument("--fail-rate-delta", type=float, default=0.01, help="실패율 허용 증가폭(0.01 = 1%%p)")
     args = parser.parse_args()
 
-    if not os.path.exists(os.path.join(ROOT, "load-test", args.scenario)):
-        print(f"[perf] 시나리오가 없다: load-test/{args.scenario}", file=sys.stderr)
+    if (args.runs < 1 or not math.isfinite(args.tolerance) or args.tolerance < 0
+            or not 0 <= args.fail_rate_delta <= 1):
+        print("[perf] 반복 횟수 또는 허용 오차가 잘못되었다", file=sys.stderr)
+        return 2
+    root = Path(ROOT).resolve() / "load-test"
+    script = root / args.scenario
+    if (not args.scenario.startswith("scenarios/") or not script.is_file() or script.suffix != ".js"
+            or script.resolve() != script or not script.is_relative_to(root / "scenarios")):
+        print("[perf] load-test/scenarios 아래의 JS 파일을 지정한다", file=sys.stderr)
         return 2
     path = baseline_path(args.scenario)
-
-    if args.action == "show":
-        if not os.path.exists(path):
-            print("[perf] 기준선이 없다", file=sys.stderr)
-            return 2
-        print(open(path, encoding="utf-8").read())
-        return 0
-
     try:
+        if args.action in ("show", "compare"):
+            base = read_baseline(path, args.scenario)
+            if args.action == "show":
+                print(json.dumps(base, ensure_ascii=False, indent=2))
+                return 0
         current = measure(args.scenario, args.runs)
-    except RuntimeError as e:
-        print(f"[perf] 실행 오류: {e}", file=sys.stderr)
+    except (RuntimeError, ValueError, OSError, TypeError, AttributeError, OverflowError) as e:
+        print(f"[perf] 검증 불가: {e}", file=sys.stderr)
         return 2
 
     if args.action == "baseline":
@@ -111,16 +164,10 @@ def main() -> int:
               f"실패율 {fmt(med['fail_rate'])}, rps {fmt(med['rps'])}")
         return 0
 
-    if not os.path.exists(path):
-        print("[perf] 기준선이 없다. 변경 전 코드에서 먼저 baseline을 실행한다.", file=sys.stderr)
-        return 2
-    base = json.load(open(path, encoding="utf-8"))
     b, c = base["median"], current["median"]
-    p95_limit = b["p95_ms"] * (1 + args.tolerance / 100) if b["p95_ms"] else None
-    p95_ok = p95_limit is None or c["p95_ms"] is None or c["p95_ms"] <= p95_limit
-    fail_ok = (b["fail_rate"] is None or c["fail_rate"] is None
-               or c["fail_rate"] <= b["fail_rate"] + args.fail_rate_delta)
-    change = (c["p95_ms"] / b["p95_ms"] - 1) * 100 if b["p95_ms"] and c["p95_ms"] else None
+    p95_ok = c["p95_ms"] <= b["p95_ms"] * (1 + args.tolerance / 100)
+    fail_ok = c["fail_rate"] <= b["fail_rate"] + args.fail_rate_delta
+    change = (c["p95_ms"] / b["p95_ms"] - 1) * 100
 
     print(f"| 지표(중앙값, {args.runs}회) | 기준선({base['git']}) | 현재({current['git']}) | 판정 |")
     print("|---|---:|---:|---|")

@@ -6,13 +6,21 @@
 # 전제: 레포 루트의 .env(비밀 값)는 사람이 미리 만들어 둔다. 이 스크립트는 파일 내용을 읽거나 출력하지 않는다.
 set -uo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+root="$(git rev-parse --show-toplevel)" || exit 2
+cd "$root" || exit 2
 build="--build"
 timeout=300
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-build) build=""; shift ;;
-    --timeout) timeout="$2"; shift 2 ;;
+    --timeout)
+      if [[ ! ${2:-} =~ ^[1-9][0-9]*$ ]]; then
+        echo "[stack-up] --timeout 값은 양의 정수(초)여야 한다." >&2
+        exit 2
+      fi
+      timeout="$2"
+      shift 2
+      ;;
     *) echo "알 수 없는 인자: $1" >&2; exit 2 ;;
   esac
 done
