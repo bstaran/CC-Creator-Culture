@@ -1,6 +1,9 @@
 package com.sub9.productservice.category.infrastructure.persistence.query.repository;
 
 import com.querydsl.core.Tuple;
+import com.querydsl.core.types.ConstructorExpression;
+import com.querydsl.core.types.Expression;
+import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQuery;
@@ -41,15 +44,8 @@ public class CategoryQueryRepositoryImpl implements CategoryQueryRepository {
 
     @Override
     public Page<CategoryResponse> searchCategories(String keyword, Pageable pageable) {
-        List<CategoryResponse> content = queryFactory
-                .select(Projections.constructor(CategoryResponse.class,
-                        category.id, category.name, category.description))
-                .from(category)
-                .where(
-                        category.deletedAt.isNull(),
-                        category.status.eq(CategoryStatus.ACTIVE),
-                        QuerydslQuerySupport.containsIgnoreCase(category.name, keyword)
-                )
+        List<CategoryResponse> content = categoryResponseQuery()
+                .where(searchConditions(keyword))
                 .orderBy(QuerydslQuerySupport.orderSpecifiers(category, pageable.getSort()))
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
@@ -58,26 +54,15 @@ public class CategoryQueryRepositoryImpl implements CategoryQueryRepository {
         JPAQuery<Long> countQuery = queryFactory
                 .select(category.count())
                 .from(category)
-                .where(
-                        category.deletedAt.isNull(),
-                        category.status.eq(CategoryStatus.ACTIVE),
-                        QuerydslQuerySupport.containsIgnoreCase(category.name, keyword)
-                );
+                .where(searchConditions(keyword));
 
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
     }
 
     @Override
     public Optional<CategoryResponse> findById(UUID categoryId) {
-        CategoryResponse result = queryFactory
-                .select(Projections.constructor(CategoryResponse.class,
-                        category.id, category.name, category.description))
-                .from(category)
-                .where(
-                        category.id.eq(categoryId),
-                        category.deletedAt.isNull(),
-                        category.status.eq(CategoryStatus.ACTIVE)
-                )
+        CategoryResponse result = categoryResponseQuery()
+                .where(category.id.eq(categoryId), activeCategory(category))
                 .fetchOne();
 
         return Optional.ofNullable(result);
@@ -89,46 +74,27 @@ public class CategoryQueryRepositoryImpl implements CategoryQueryRepository {
             return List.of();
         }
 
-        return queryFactory
-                .select(Projections.constructor(CategoryResponse.class,
-                        category.id, category.name, category.description))
-                .from(category)
-                .where(
-                        category.id.in(ids),
-                        category.deletedAt.isNull(),
-                        category.status.eq(CategoryStatus.ACTIVE)
-                )
+        return categoryResponseQuery()
+                .where(category.id.in(ids), activeCategory(category))
                 .fetch();
     }
 
     @Override
     public List<HashtagResponse> findHashtagsByCategoryId(UUID categoryId) {
-        return queryFactory
-                .select(Projections.constructor(HashtagResponse.class, hashtag.id, hashtag.name, hashtag.usageCount))
-                .from(categoryHashtag)
-                .join(categoryHashtag.hashtag, hashtag)
-                .where(mergedInCategory(categoryId))
+        return hashtagsInCategoryQuery(hashtagResponse(), categoryId)
                 .orderBy(hashtag.createdAt.desc())
                 .fetch();
     }
 
     @Override
     public Page<HashtagResponse> findHashtagsByCategoryId(UUID categoryId, Pageable pageable) {
-        List<HashtagResponse> content = queryFactory
-                .select(Projections.constructor(HashtagResponse.class, hashtag.id, hashtag.name, hashtag.usageCount))
-                .from(categoryHashtag)
-                .join(categoryHashtag.hashtag, hashtag)
-                .where(mergedInCategory(categoryId))
+        List<HashtagResponse> content = hashtagsInCategoryQuery(hashtagResponse(), categoryId)
                 .orderBy(QuerydslQuerySupport.orderSpecifiers(hashtag, pageable.getSort()))
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
 
-        JPAQuery<Long> countQuery = queryFactory
-                .select(categoryHashtag.count())
-                .from(categoryHashtag)
-                .join(categoryHashtag.hashtag, hashtag)
-                .where(mergedInCategory(categoryId));
+        JPAQuery<Long> countQuery = hashtagsInCategoryQuery(categoryHashtag.count(), categoryId);
 
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
     }
@@ -149,10 +115,8 @@ public class CategoryQueryRepositoryImpl implements CategoryQueryRepository {
                 .where(
                         hashtagProduct.productId.in(productIds),
                         hashtagProduct.deletedAt.isNull(),
-                        categoryHashtag.status.eq(CategoryHashtagStatus.MERGED),
-                        categoryHashtag.deletedAt.isNull(),
-                        categoryHashtag.category.deletedAt.isNull(),
-                        categoryHashtag.category.status.eq(CategoryStatus.ACTIVE)
+                        mergedLink(),
+                        activeCategory(categoryHashtag.category)
                 )
                 .distinct()
                 .fetch();
@@ -168,10 +132,48 @@ public class CategoryQueryRepositoryImpl implements CategoryQueryRepository {
                 .toList();
     }
 
+    private JPAQuery<CategoryResponse> categoryResponseQuery() {
+        return queryFactory
+                .select(Projections.constructor(CategoryResponse.class,
+                        category.id, category.name, category.description))
+                .from(category);
+    }
+
+    private <T> JPAQuery<T> hashtagsInCategoryQuery(Expression<T> select, UUID categoryId) {
+        return queryFactory
+                .select(select)
+                .from(categoryHashtag)
+                .join(categoryHashtag.hashtag, hashtag)
+                .where(mergedInCategory(categoryId));
+    }
+
+    private static ConstructorExpression<HashtagResponse> hashtagResponse() {
+        return Projections.constructor(HashtagResponse.class, hashtag.id, hashtag.name, hashtag.usageCount);
+    }
+
+    // 삭제되지 않은 ACTIVE 카테고리. 조인 경로(categoryHashtag.category)에도 같은 조건을 쓰기 위해 경로를 받는다
+    private static BooleanExpression activeCategory(QCategory target) {
+        return target.deletedAt.isNull()
+                .and(target.status.eq(CategoryStatus.ACTIVE));
+    }
+
+    // 검색 목록과 카운트가 같은 조건을 쓰도록 한곳에서 만든다
+    private static Predicate[] searchConditions(String keyword) {
+        return new Predicate[]{
+                activeCategory(category),
+                QuerydslQuerySupport.containsIgnoreCase(category.name, keyword)
+        };
+    }
+
+    // 삭제되지 않은 MERGED 카테고리-해시태그 연결
+    private static BooleanExpression mergedLink() {
+        return categoryHashtag.status.eq(CategoryHashtagStatus.MERGED)
+                .and(categoryHashtag.deletedAt.isNull());
+    }
+
     private BooleanExpression mergedInCategory(UUID categoryId) {
         return categoryHashtag.category.id.eq(categoryId)
-                .and(categoryHashtag.status.eq(CategoryHashtagStatus.MERGED))
-                .and(categoryHashtag.deletedAt.isNull())
+                .and(mergedLink())
                 .and(hashtag.deletedAt.isNull());
     }
 }
