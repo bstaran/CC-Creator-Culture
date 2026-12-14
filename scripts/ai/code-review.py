@@ -413,8 +413,8 @@ def prepare(args) -> tuple[str, str, str, str | None]:
     """(작업 디렉터리, 기준 ref, head sha, 정리할 worktree)."""
     if args.pr is None:
         root = run(["git", "rev-parse", "--show-toplevel"]).strip()
-        if run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root).strip():
-            print("경고: 커밋하지 않은 변경은 리뷰에 들어가지 않는다.", file=sys.stderr)
+        if run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root).strip():
+            raise RuntimeError("커밋하지 않은 변경이 있다. 구현과 검증을 마친 뒤 커밋하고 리뷰한다.")
         return root, resolve_base(args.base), run(["git", "rev-parse", "HEAD"], cwd=root).strip(), None
     info = json.loads(run(["gh", "pr", "view", str(args.pr), "--repo", args.repo,
                            "--json", "headRefOid,baseRefName,state"]))
