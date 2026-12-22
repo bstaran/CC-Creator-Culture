@@ -53,10 +53,7 @@ public class ProductQueryRepositoryImpl implements ProductQueryRepository {
     BooleanBuilder searchCondition = searchCondition(keyword, metadataProductIds);
 
     List<UUID> productIds =
-        queryFactory
-            .select(product.id)
-            .from(product)
-            .where(product.deletedAt.isNull(), searchCondition)
+        searchProductsQuery(product.id, searchCondition)
             .orderBy(productStatusOrder(), product.createdAt.desc(), product.id.desc())
             .offset(pageable.getOffset())
             .limit(pageable.getPageSize())
@@ -64,11 +61,7 @@ public class ProductQueryRepositoryImpl implements ProductQueryRepository {
 
     List<ProductInfo> content = productIds.isEmpty() ? List.of() : findProductsByIds(productIds);
 
-    JPAQuery<Long> countQuery =
-        queryFactory
-            .select(product.count())
-            .from(product)
-            .where(product.deletedAt.isNull(), searchCondition);
+    JPAQuery<Long> countQuery = searchProductsQuery(product.count(), searchCondition);
 
     return PageableExecutionUtils.getPage(
         content,
@@ -126,7 +119,7 @@ public class ProductQueryRepositoryImpl implements ProductQueryRepository {
         .on(sku.productId.eq(product.id))
         .join(stock)
         .on(sku.id.eq(stock.skuId))
-        .where(sku.id.in(skuIds), sku.deletedAt.isNull(), product.deletedAt.isNull())
+        .where(sku.id.in(skuIds), sku.deletedAt.isNull(), productNotDeleted())
         .fetch();
   }
 
@@ -164,7 +157,7 @@ public class ProductQueryRepositoryImpl implements ProductQueryRepository {
         .on(stock.skuId.eq(sku.id))
         .leftJoin(image)
         .on(image.productId.eq(product.id), image.deletedAt.isNull(), isPrimaryImage())
-        .where(product.id.in(productIds), product.deletedAt.isNull())
+        .where(product.id.in(productIds), productNotDeleted())
         .orderBy(productStatusOrder(), product.createdAt.desc(), product.id.desc())
         .fetch();
   }
@@ -173,8 +166,18 @@ public class ProductQueryRepositoryImpl implements ProductQueryRepository {
   private Product findProductById(UUID productId) {
     return queryFactory
         .selectFrom(product)
-        .where(product.id.eq(productId), product.deletedAt.isNull())
+        .where(product.id.eq(productId), productNotDeleted())
         .fetchOne();
+  }
+
+  // 검색 목록과 카운트가 같은 from/where를 쓰도록 한곳에서 만든다
+  private <T> JPAQuery<T> searchProductsQuery(
+      Expression<T> select, BooleanBuilder searchCondition) {
+    return queryFactory.select(select).from(product).where(productNotDeleted(), searchCondition);
+  }
+
+  private BooleanExpression productNotDeleted() {
+    return product.deletedAt.isNull();
   }
 
   private BooleanBuilder searchCondition(String keword, Set<UUID> metadataProductIds) {
