@@ -6,14 +6,15 @@
     python3 scripts/ai/weekly-metrics.py --coverage              # JaCoCo 리포트가 있으면 커버리지 포함
 
 모으는 값:
-- 기간 안에 dev로 머지된 PR: 트랙별 수, AI PR 무수정 승인, 변경 줄 수 중앙값, 리드타임(PR 생성부터 머지까지) 중앙값,
+- 기간 안에 dev로 머지된 PR: 트랙별 수, AI PR 머지와 리뷰 및 검증 지표, 변경 줄 수 중앙값, 리드타임(PR 생성부터 머지까지) 중앙값,
   연결 이슈의 유입 경로(개인 요청, 정기 스캔)
 - 이슈: 기간 안에 새로 열린 이슈, 열린 이슈 잔량(트랙별)
 - 동결된 계층 위반 수(`archunit_store`)
 - 커버리지(`--coverage`, 테스트를 먼저 실행해야 한다)
 
-"AI PR"은 `ai: generated` 라벨이 붙은 PR이다. "무수정 승인"은 PR을 연 뒤 추가 커밋이 없고 변경 요청 리뷰도 없이
-머지된 경우다. 추가 커밋은 커밋 시각(committedDate)으로 판단하므로, PR을 연 뒤 rebase하면 수정으로 센다.
+"AI PR"은 `ai: generated` 라벨이 붙은 PR이다. 무수정 머지는 추가 커밋이나 변경 요청 없이 머지한 경우다.
+그중 머지 시점까지 승인 리뷰가 있는 경우만 무수정 승인으로 센다. 커밋 시각(committedDate)을 사용하므로
+PR을 연 뒤 rebase하면 수정으로 센다. 검증 상태는 PR 본문에 작성한 한 줄로 집계한다.
 사용량(토큰)은 gh로 알 수 없어 넣지 않는다.
 """
 from __future__ import annotations
@@ -92,8 +93,25 @@ def commits_after_open(pr: dict) -> int:
     return sum(1 for c in pr.get("commits", []) if parse_time(c["committedDate"]) > opened)
 
 
+def review_states(pr: dict) -> list[str]:
+    """머지 시점까지 제출된 GitHub 리뷰만 집계한다. 일반 댓글과 철회된 리뷰는 제외한다."""
+    merged = parse_time(pr["mergedAt"])
+    return [r["state"] for r in pr.get("reviews", [])
+            if r.get("state") in ("APPROVED", "COMMENTED", "CHANGES_REQUESTED")
+            and (not r.get("submittedAt") or parse_time(r["submittedAt"]) <= merged)]
+
+
 def changes_requested(pr: dict) -> int:
-    return sum(1 for r in pr.get("reviews", []) if r.get("state") == "CHANGES_REQUESTED")
+    return review_states(pr).count("CHANGES_REQUESTED")
+
+
+def verification_status(pr: dict) -> str:
+    """상태를 한 줄에 한 번만 명시한 PR을 검증 생략률의 분모에 포함한다."""
+    prefix = "검증 상태 = "
+    values = [line[len(prefix):] for line in (pr.get("body") or "").splitlines() if line.startswith(prefix)]
+    if len(values) == 1 and values[0] in ("완료", "생략", "검증 불가"):
+        return values[0]
+    return "미확인"
 
 
 def is_unmodified(pr: dict) -> bool:
@@ -144,12 +162,20 @@ def summarize_prs(prs: list[dict], issue_labels: dict[int, list[str]]) -> list[d
     rows = {}
     for pr in prs:
         labels = [l["name"] for l in pr.get("labels", [])]
-        row = rows.setdefault(track_of(labels), {"prs": 0, "ai": 0, "ai_unmodified": 0, "lines": [], "hours": [],
-                                                 "sources": {}})
+        row = rows.setdefault(track_of(labels), {
+            "prs": 0, "ai": 0, "ai_unmodified": 0, "ai_unmodified_approved": 0, "ai_reviewed": 0,
+            "verification": {"완료": 0, "생략": 0, "검증 불가": 0, "미확인": 0},
+            "lines": [], "hours": [], "sources": {},
+        })
         row["prs"] += 1
         if AI_LABEL in labels:
             row["ai"] += 1
-            row["ai_unmodified"] += is_unmodified(pr)
+            states = review_states(pr)
+            unmodified = is_unmodified(pr)
+            row["ai_unmodified"] += unmodified
+            row["ai_unmodified_approved"] += unmodified and "APPROVED" in states
+            row["ai_reviewed"] += bool(states)
+            row["verification"][verification_status(pr)] += 1
         row["lines"].append(pr["additions"] + pr["deletions"])
         row["hours"].append(lead_hours(pr))
         linked = [n["number"] for n in pr.get("closingIssuesReferences", [])]
@@ -179,7 +205,7 @@ def fetch(repo: str, base: str, since: str, until: str):
                    "--search", f"merged:{period}",
                    "--json", "number,title,url,labels,additions,deletions,createdAt,mergedAt,closingIssuesReferences"])
     for pr in prs:  # 커밋과 리뷰는 목록 조회에 넣으면 GraphQL 노드 한도를 넘어서 PR마다 따로 조회한다
-        pr.update(gh_json(["pr", "view", str(pr["number"]), "--repo", repo, "--json", "commits,reviews"]))
+        pr.update(gh_json(["pr", "view", str(pr["number"]), "--repo", repo, "--json", "commits,reviews,body"]))
         pr["closingIssuesReferences"] = same_repo_refs(pr, repo)
     opened = without_reports(gh_json(["issue", "list", "--repo", repo, "--state", "all", "--limit", "200",
                                       "--search", f"created:{period}", "--json", "number,title,labels,state"]))
@@ -217,16 +243,28 @@ def render(since: str, until: str, prs, opened, backlog, issue_labels, with_cove
     out += ["### 머지된 PR(트랙별)", ""]
     rows = summarize_prs(prs, issue_labels)
     if rows:
-        out += ["| 트랙 | PR | AI PR | AI 무수정 승인 | 변경 줄 중앙값 | 리드타임 중앙값 | 유입 경로 |",
-                "|---|---:|---:|---:|---:|---:|---|"]
+        out += ["| 트랙 | PR | AI PR | 변경 줄 중앙값 | 리드타임 중앙값 | 유입 경로 |",
+                "|---|---:|---:|---:|---:|---|"]
         for r in rows:
-            unmodified = f"{r['ai_unmodified']}/{r['ai']}" if r["ai"] else "-"
             sources = ", ".join(f"{k} {v}" for k, v in sorted(r["sources"].items()))
-            out.append(f"| {r['track']} | {r['prs']} | {r['ai']} | {unmodified} | {fmt_num(median(r['lines']))} "
+            out.append(f"| {r['track']} | {r['prs']} | {r['ai']} | {fmt_num(median(r['lines']))} "
                        f"| {fmt_hours(median(r['hours']))} | {sources} |")
         all_lines = [p["additions"] + p["deletions"] for p in prs]
         out += ["", f"전체 {len(prs)}건, 변경 줄 중앙값 {fmt_num(median(all_lines))}."]
-        out += ["", "| PR | 트랙 | AI | 변경 줄 | 리드타임 | PR 생성 후 커밋 | 변경 요청 |",
+        ai_rows = [r for r in rows if r["ai"]]
+        if ai_rows:
+            out += ["", "### AI PR 리뷰와 검증", "",
+                    "| 트랙 | 무수정 머지율 | 무수정 승인율 | 리뷰 수행률 | 검증 생략률 | 검증 불가 건수 | 미확인 건수 |",
+                    "|---|---:|---:|---:|---:|---:|---:|"]
+            for r in ai_rows:
+                ai = r["ai"]
+                checks = r["verification"]
+                known = ai - checks["미확인"]
+                skipped = f"{checks['생략']}/{known}" if known else "-"
+                out.append(f"| {r['track']} | {r['ai_unmodified']}/{ai} | {r['ai_unmodified_approved']}/{ai} "
+                           f"| {r['ai_reviewed']}/{ai} | {skipped} | {checks['검증 불가']} | {checks['미확인']} |")
+            out += ["", "무수정 승인에는 머지 전 승인 리뷰가 필요합니다. 검증 생략률은 PR 본문에서 검증 상태를 확인한 건만 집계합니다."]
+        out += ["", "### PR별 변경 내역", "", "| PR | 트랙 | AI | 변경 줄 | 리드타임 | PR 생성 후 커밋 | 변경 요청 |",
                 "|---|---|:-:|---:|---:|---:|---:|"]
         for p in sorted(prs, key=lambda p: p["number"]):
             labels = [l["name"] for l in p["labels"]]

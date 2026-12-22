@@ -1,0 +1,51 @@
+name: CI - AI harness
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - ".agents/**"
+      - ".claude/**"
+      - "**/AGENTS.md"
+      - "scripts/ai/**"
+      - "docs/ai-system/**"
+      - ".github/pull_request_template.md"
+      - ".github/workflows/ci-ai.yml"
+      - ".github/workflows/ai-weekly.yml"
+      - ".github/workflows/claude*.yml"
+  push:
+    branches: [dev, main]
+    paths:
+      - ".agents/**"
+      - ".claude/**"
+      - "**/AGENTS.md"
+      - "scripts/ai/**"
+      - "docs/ai-system/**"
+      - ".github/pull_request_template.md"
+      - ".github/workflows/ci-ai.yml"
+      - ".github/workflows/ai-weekly.yml"
+      - ".github/workflows/claude*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Check scripts and hooks
+        run: |
+          for file in scripts/ai/*.sh; do bash -n "$file"; done
+          python3 .agents/hooks/test_guards.py
+          python3 -m unittest discover -s scripts/ai -p 'test_*.py'
+      - name: Check workflows
+        run: |
+          docker run --rm -v "$PWD/.github/workflows:/work:ro" -w /work rhysd/actionlint:1.7.7 \
+            ci-ai.yml ai-weekly.yml claude.yml claude-code-review.yml

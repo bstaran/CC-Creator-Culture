@@ -28,7 +28,7 @@ Claude Code, Antigravity(Gemini), Codex 등 이 저장소에서 동작하는 모
 ./gradlew build                                                               # 전체 빌드 및 테스트
 ./gradlew :apps:order-service:spotlessCheck                                   # 포맷 검사(origin/dev 대비 바뀐 파일만)
 ./gradlew :apps:order-service:spotlessApply                                   # 포맷 자동 수정
-scripts/ai/stack-up.sh && scripts/ai/smoke-gateway.sh; scripts/ai/stack-down.sh   # 로컬 전체 스택 기동, 게이트웨이 스모크, 종료(Docker, .env 필요)
+scripts/ai/stack-smoke.sh   # 로컬 전체 스택 기동, 게이트웨이 스모크, 종료(Docker, .env 필요)
 ```
 
 - 포맷은 기본 규칙(미사용 import 제거, 줄 끝 공백 제거, 파일 끝 개행)만 검사한다. 들여쓰기와 import 순서는 강제하지 않으므로, 파일을 고칠 때 그 파일의 기존 스타일을 따른다. 포맷 검사는 `build`에 포함되지 않고 모듈 CI에서 따로 실행한다.
@@ -95,6 +95,7 @@ PR 본문, 이슈 본문, `README.md`, `docs/`(소개, 설계 결정, 가이드,
 - 브랜치: `feature/`, `fix/`, `refactor/`, `chore/`, `docs/` 접두사를 쓴다. PR 대상은 `dev`다.
 - worktree: 이미 격리된 작업 worktree(예: Orca worktree, `dev`/`main`이 아닌 브랜치)에서 실행 중이면 중첩 worktree를 새로 만들지 않고 현재 worktree를 그대로 쓴다. Orca가 자동 생성한 임시 브랜치에서 새 이슈 작업을 시작할 때는 커밋 전에 `git branch -m`으로 규칙에 맞는 브랜치 이름으로 맞춘다. 별도 worktree가 필요하면 Orca 환경에서는 `orca worktree create`를, 일반 로컬/CI 환경에서는 `git worktree add --no-track .worktrees/<이슈번호> ...`를 쓴다(상세 절차는 `docs/ai-system/playbooks/group-a.md` 2장).
 - 커밋: `type(scope): 한국어 요약` 형식이다(예: `fix(order): 내부 API 인증 헤더 검사 제외`). scope는 모듈이나 도메인(`order`, `product`, `user`, `common`, `infra`, `ci`, `config`)을 쓴다.
+- 검증 후 오케스트레이터가 구현과 상태 파일을 커밋한다. 작업 트리가 깨끗한지 확인하고 리뷰어에게 전체 SHA와 비교 범위를 준다. 리뷰를 마치면 `python3 scripts/ai/doc-review.py --record-review <검토한 전체 SHA>`로 기록한다. 추가 커밋은 변경 범위를 다시 검토하고 기록한다.
 - PR 본문은 `.github/pull_request_template.md` 양식을 채운다. 테스트 항목에는 실제 실행한 명령과 결과를 적는다.
 - PR 라벨: 연결된 이슈의 트랙 라벨(`type: ...`)을 그대로 붙인다. AI 작업 체계(스킬, 에이전트, hooks, 절차) 변경에는 `area: ai-system`을 붙인다. AI가 만든 PR에는 `ai: generated`를 함께 붙인다.
 
@@ -111,16 +112,16 @@ PR 본문, 이슈 본문, `README.md`, `docs/`(소개, 설계 결정, 가이드,
 
 - **Claude Code**: `.claude/settings.json`에서 자동 실행
 - **Antigravity**: `.agents/hooks.json`에서 자동 실행
-- **Codex 등 프로젝트 hook을 자동 실행하지 않는 에이전트**: 아래 금지 사항과 작업 마무리 검증(`spotlessCheck`, `compileJava`, `compileTestJava`), PR 생성 전 문서 교정 확인(`python3 scripts/ai/doc-review.py --check-pr --body-file <PR 본문 파일>`)을 직접 실행한다.
+- **Codex 등 프로젝트 hook을 자동 실행하지 않는 에이전트**: 아래 금지 사항과 작업 마무리 검증(`spotlessCheck`, `compileJava`, `compileTestJava`), PR 생성 전 리뷰 및 문서 기록 확인(`python3 scripts/ai/doc-review.py --check-pr --require-pushed --body-file <PR 본문 파일>`)을 직접 실행한다.
 
-공통 hook 스크립트 동작:
+공통 hook은 다음과 같이 동작한다.
 
 - `guard_bash.py`: terraform plan/apply/destroy/state 등, 워크플로우 수동 실행, 클라우드 CLI 쓰기 명령(`aws`, `oci`는 조회만 허용), 이미지 push, `origin` 외 push, `dev`/`main` push, force push, `.env` 접근, `-x test`, PR 머지와 승인, `spec: approved` 라벨 부착을 차단한다. push는 force 변형(`+refspec`, `-uf`)과 `--mirror`, `--all`, 원격 브랜치 삭제도 막고, `git remote` 변경과 명령 실행이 가능한 git 설정(`alias.` 등)도 막는다.
 - `guard_files.py`: 비밀 값 파일(`.env`, `*.tfvars`, `backend.hcl`, `*.tfstate`) 읽기와 수정, 기존 Flyway 마이그레이션 수정을 차단한다.
-- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 브랜치에서 바뀐 공유 문서(`.agents/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` 제외)와 PR 본문(`--body-file`)에 `/doc-write` 작성 기록이나 `/doc-review` 교정 기록이 있는지 확인하고, 없으면 차단한다.
+- `guard_bash.py`(PR 생성): `gh pr create`를 실행할 때 검토한 SHA, 미해결 컴파일, 공유 문서와 PR 본문(`--body-file`)의 작성, 교정 또는 생략 기록을 확인한다. 비교 오류와 검사 실행 오류도 차단한다. AI 전용 지침과 프롬프트는 공유 문서 검사에서 제외한다.
 - `guard_reviewer.py`(리뷰어 에이전트 전용): 리뷰어(`arch`, `event`, `schema`, `infra`)의 Bash 사용을 읽기 전용 git 명령(`diff`, `log`, `show` 등)으로 제한한다. 각 에이전트 정의(`.agents/agents/*-reviewer.md`)의 `hooks`에 등록되어 있다.
-- `verify_compile.py`(Stop): 커밋되지 않은 Java/Gradle 변경이 있으면 해당 모듈의 포맷 검사(`spotlessCheck`)와 컴파일을 실행하고, 실패하면 작업을 끝내지 못하게 한다. 같은 내용은 다시 실행하지 않는다. `CC_SKIP_VERIFY=1`로 끌 수 있다.
+- `verify_compile.py`(Stop): 삭제와 이동을 포함한 미커밋 Java/Gradle 변경에 포맷 검사와 컴파일을 실행한다. 반복 실패 시 재시도는 중단하되 미해결 모듈이 남으면 PR 검사를 통과할 수 없다. JDK 누락과 시간 초과도 포함한다. 복구 후 `python3 .agents/hooks/verify_compile.py < /dev/null`로 재검사한다.
 
-마지막 보호 경계는 GitHub의 `dev`, `main` 브랜치 보호 설정이다.
+GitHub 브랜치 보호는 별도 설정이다. 로컬 hook과 CI가 강제 머지 제한을 보장하지 않는다.
 
-hook을 고치면 `python3 .agents/hooks/test_guards.py`(Claude Code, Antigravity 양쪽 형식 회귀 테스트)를 실행한다. 문서 작성/교정 스크립트를 고치면 `python3 scripts/ai/test_doc_write.py`와 `python3 scripts/ai/test_doc_review.py`, 주간 지표 스크립트를 고치면 `python3 scripts/ai/test_weekly_metrics.py`, 코드 리뷰 스크립트를 고치면 `python3 scripts/ai/test_code_review.py`를 실행한다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.
+하네스를 고치면 `python3 .agents/hooks/test_guards.py`와 `python3 -m unittest discover -s scripts/ai -p 'test_*.py'`를 실행한다. CI 설정은 `.github/workflows/ci-ai.yml`을 따른다. hook이 차단하면 우회하지 말고 사유를 사용자에게 보고한다.

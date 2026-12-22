@@ -24,7 +24,8 @@
     교정이 끝나면 자동으로 "reviewed", agy를 못 쓰거나 실패하면 "skipped"로 기록한다.
     doc-write.py로 Gemini가 쓴 글은 "written"으로 기록되며, 교정 기록과 같이 인정한다.
     python3 scripts/ai/doc-review.py --mark <파일 ...>      # 제안을 반영한 뒤, 반영한 내용으로 다시 기록
-    python3 scripts/ai/doc-review.py --check-pr [--base dev] [--head <브랜치>] [--body-file <PR 본문>]
+    python3 scripts/ai/doc-review.py --record-review <검토한 전체 SHA>
+    python3 scripts/ai/doc-review.py --check-pr [--require-pushed] [--base dev] [--head <브랜치>] [--body-file <PR 본문>]
 
 종료 코드: 0 완료, 3 agy를 쓸 수 없어 건너뜀, 2 잘못된 입력, 1 교정 기록 없는 파일 있음(--check-pr)
 """
@@ -36,6 +37,7 @@ import fcntl
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -54,14 +56,14 @@ BATCH_LINES = 200        # 한 번 호출에 보내는 최대 줄 수
 CONTEXT_LINES = 3        # 바뀐 줄 앞뒤로 함께 보내는 줄 수
 WORKERS = 4              # 동시에 보내는 묶음 수
 # 교정 대상에서 제외(AI가 읽는 지침, 모델 프롬프트)
-EXCLUDE_PREFIXES = (".agents/", ".claude/", "scripts/ai/prompts/")
+EXCLUDE_PREFIXES = (".agents/", ".claude/", "docs/ai-system/playbooks/", "scripts/ai/prompts/")
 EXCLUDE_NAMES = ("AGENTS.md", "CLAUDE.md")
 
 
 # ---------- git, 기록 ----------
 
 def git_out(*args: str) -> str:
-    return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def git_blob(ref: str, path: str) -> bytes | None:
@@ -146,31 +148,70 @@ def resolve_base(base: str) -> str:
     return base
 
 
+def doc_paths(*args: str) -> list[str]:
+    # Git 기본 경로 인용과 공백, 개행, 이름 변경에 영향받지 않도록 NUL로 분리한다.
+    proc = subprocess.run(["git", *args, "--", "*.md"], cwd=git_out("rev-parse", "--show-toplevel"),
+                          capture_output=True, check=True)
+    return [os.fsdecode(path) for path in proc.stdout.split(b"\0") if path]
+
+
+def committed_docs(base: str, head: str) -> list[str]:
+    paths = doc_paths("diff", "-z", "--name-only", "--no-renames", "--diff-filter=AMT",
+                      f"{resolve_base(base)}...{head}")
+    return [path for path in paths if is_target(path)]
+
+
 def changed_docs(base: str) -> list[str]:
+    names = set(committed_docs(base, "HEAD"))
+    names.update(doc_paths("ls-files", "-z", "--others", "--exclude-standard"))
+    names.update(doc_paths("diff", "-z", "--name-only", "--no-renames", "HEAD"))
+    root = Path(git_out("rev-parse", "--show-toplevel"))
+    return sorted(n for n in names if is_target(n) and (root / n).is_file())
+
+
+def review_gate(base: str, head: str, reviewed: str | None) -> int:
+    """오케스트레이터가 검토한 커밋과 비교 기준을 worktree별로 기록하고 대조한다."""
+    git_dir = Path(git_out("rev-parse", "--absolute-git-dir"))
+    record_path = git_dir / "ai-reviewed-head"
+    if (git_dir / "ai-verify-unresolved").exists():
+        print("컴파일 검증이 끝나지 않았다. python3 .agents/hooks/verify_compile.py < /dev/null 로 다시 검사한다.")
+        return 1
+    if git_out("status", "--porcelain", "--untracked-files=all"):
+        print("커밋하지 않은 변경이 있다. 검증과 커밋 후 다시 리뷰한다.")
+        return 1
+    sha = git_out("rev-parse", "--verify", "HEAD")
+    if git_out("rev-parse", "--verify", "--end-of-options", head + "^{commit}") != sha:
+        print("PR 대상이 현재 체크아웃과 다르다.")
+        return 1
     base_ref = resolve_base(base)
-    names = git_out("diff", "--name-only", "--diff-filter=AMR", f"{base_ref}...HEAD", "--", "*.md").splitlines()
-    for line in git_out("status", "--porcelain", "--", "*.md").splitlines():
-        names.append(line[3:].split(" -> ")[-1])
-    root = git_out("rev-parse", "--show-toplevel")
-    return sorted({n for n in names if n and is_target(n) and os.path.exists(os.path.join(root, n))})
+    fork = git_out("merge-base", base_ref, sha)
+    key = f"{base_ref} {fork} {sha}"
+    if reviewed is not None:
+        if reviewed != sha:
+            print("검토한 전체 SHA와 HEAD가 다르다.")
+            return 1
+        record_path.write_text(key)
+        print(f"리뷰 기록 완료 {sha}")
+    elif not record_path.is_file() or record_path.read_text() != key:
+        print("현재 변경의 리뷰 기록이 없다. 검토 후 --record-review <검토한 전체 SHA>를 실행한다.")
+        return 1
+    return 0
 
 
 def check_pr(base: str, head: str, body_file: str | None) -> int:
     """PR에 들어갈 대상 문서(브랜치에 커밋된 내용)와 PR 본문 중 교정 기록이 없는 것을 찾는다."""
     state = load_state()
-    base_ref = resolve_base(base)
-    head = head.split(":", 1)[-1]   # owner:branch 형식
-    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", head], capture_output=True).returncode != 0:
-        if subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{head}"], capture_output=True).returncode == 0:
-            head = f"origin/{head}"
-        else:
-            print(f"PR 브랜치({head})를 찾을 수 없어 교정 여부를 확인하지 못했다. 브랜치를 push했는지 확인한다.")
-            return 1
-    changed = [p for p in git_out("diff", "--name-only", "--diff-filter=AMR", f"{base_ref}...{head}", "--", "*.md").splitlines()
-               if p and is_target(p)]
+    try:
+        changed = committed_docs(base, head)
+    except subprocess.CalledProcessError:
+        print("문서 비교 실패. PR 기준 브랜치와 대상 커밋을 확인한다.")
+        return 2
     missing = []
     for path in changed:
-        blob = git_blob(head, path) or b""
+        blob = git_blob(head, path)
+        if blob is None:
+            print(f"커밋에서 문서를 읽지 못했다. {path}")
+            return 2
         if hashlib.sha256(blob).hexdigest() not in state:
             missing.append(path)
     if body_file:
@@ -383,13 +424,28 @@ def main() -> int:
     parser.add_argument("--stdin-name", help="표준 입력으로 받은 글의 이름(PR 본문 등)")
     parser.add_argument("--verbose", action="store_true", help="걸러 낸 제안도 모두 출력")
     parser.add_argument("--mark", action="store_true", help="교정 없이 현재 내용을 교정 완료로 기록(제안 반영 후에만 쓴다)")
-    parser.add_argument("--check-pr", action="store_true", help="PR에 들어갈 문서의 교정 기록 확인")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--record-review", metavar="SHA", help="역할별 리뷰를 마친 전체 커밋 SHA 기록")
+    modes.add_argument("--check-pr", action="store_true", help="PR에 들어갈 문서의 교정 기록 확인")
     parser.add_argument("--base", default=DEFAULT_BASE)
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--require-pushed", action="store_true", help="제출 직전 origin의 PR 대상 SHA 확인")
     parser.add_argument("--body-file")
     args = parser.parse_args()
 
-    if args.check_pr:
+    if args.check_pr or args.record_review is not None:
+        status = review_gate(args.base, args.head, args.record_review)
+        if status or args.record_review is not None:
+            return status
+        if args.require_pushed:
+            branch = git_out("symbolic-ref", "--short", "HEAD") if args.head == "HEAD" else args.head
+            ref = "refs/heads/" + branch
+            result = subprocess.run(["git", "ls-remote", "--exit-code", "--refs", "origin", ref],
+                                    capture_output=True, text=True, check=True, timeout=15,
+                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+            if result.stdout.strip() != git_out("rev-parse", "HEAD") + "\t" + ref:
+                print("origin의 PR 대상과 검토한 커밋이 다르다. push 상태를 확인한다.")
+                return 1
         return check_pr(args.base, args.head, args.body_file)
     if args.mark:
         entries = []
@@ -506,4 +562,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (subprocess.SubprocessError, OSError) as exc:
+        print(f"검증 불가. 저장소와 기준 브랜치를 확인한다. {exc}", file=sys.stderr)
+        sys.exit(2)

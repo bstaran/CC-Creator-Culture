@@ -3,7 +3,7 @@
 
 역할 분담:
     - Claude: 사실 초안(brief)을 만든다. 바뀐 것, 이유, 근거(실행한 명령과 결과 수치, 경로, 링크)를 다듬지 않은 목록으로 적는다.
-    - Gemini: 사실 초안과 `CLAUDE.md`의 "문서 작성" 규칙, 양식(PR 템플릿 등), 기존 문서를 받아 최종 글을 쓴다.
+    - Gemini: 사실 초안과 `AGENTS.md`의 "문서 작성" 규칙, 양식(PR 템플릿 등), 기존 문서를 받아 최종 글을 쓴다.
     - 이 스크립트: 결과물에 초안에 없던 사실(숫자, 백틱 안 내용, 링크, `#번호`)이 생겼는지 검사한다.
       어긋나면 이유를 붙여 한 번 다시 쓰게 하고, 그래도 어긋나면 결과물을 쓰지 않고 `.rejected` 파일로 남긴다.
 
@@ -206,14 +206,14 @@ def main() -> int:
     parser.add_argument("--out", help="결과 파일")
     parser.add_argument("--model", default=os.environ.get("DOC_WRITE_MODEL", DEFAULT_MODEL))
     parser.add_argument("--timeout", type=int, default=420, help="호출 1회의 제한 시간(초)")
-    parser.add_argument("--mark-skipped", nargs="+", metavar="FILE", help="agy 없이 Claude가 쓴 글을 '건너뜀'으로 기록")
+    parser.add_argument("--mark-skipped", nargs="+", metavar="FILE", help="외부 모델 없이 직접 쓴 글을 '건너뜀'으로 기록")
     args = parser.parse_args()
 
     if args.mark_skipped:
         entries = []
         for p in args.mark_skipped:
             with open(p, "rb") as fh:
-                entries.append((dr.display_name(p), fh.read(), "skipped", "agy 없음, Claude 작성"))
+                entries.append((dr.display_name(p), fh.read(), "skipped", "agy 사용 불가, 직접 작성"))
         dr.record(entries)
         print(f"건너뜀 기록: {len(args.mark_skipped)}개")
         return 0
