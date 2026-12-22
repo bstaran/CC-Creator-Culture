@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 COMMAND = "@claude 체크한 항목을 이슈로 등록해"
+MEMBERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 CANDIDATE = re.compile(r"^- \[[xX]\] \*\*(S[1-9]\d*)\*\* `((fix|refactor)\([^)]+\): [^`\n]+)`.*$")
 
 
@@ -15,8 +16,20 @@ def allowed(issue, comment):
     return ("pull_request" not in issue and author["login"] == "github-actions[bot]"
             and author["type"] == "Bot" and any(label["name"] == "report: weekly" for label in issue["labels"])
             and re.fullmatch(r"\[주간 리포트\] \d{4}-\d{2}-\d{2}", issue["title"]) is not None
-            and comment["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}
+            and comment["author_association"] in MEMBERS
             and comment["body"].strip() == COMMAND)
+
+
+def trusted(issue):
+    """중복 검사에 쓸 이슈인지 본다. 라벨은 지워질 수 있으므로 작성자도 확인한다.
+
+    공개 저장소라 외부인이 같은 제목이나 마커로 만든 이슈까지 믿으면 등록이 막힐 수 있다.
+    """
+    author = issue["user"] or {}
+    return ("pull_request" not in issue
+            and (issue["author_association"] in MEMBERS
+                 or (author.get("login") == "github-actions[bot]" and author.get("type") == "Bot")
+                 or any(label["name"] == "source: scan" for label in issue["labels"])))
 
 
 def selected(body):
@@ -83,8 +96,8 @@ def main():
     existing = []
     page = 1
     while True:
-        batch = api(f"issues?state=all&labels=source%3A%20scan&per_page=100&page={page}")
-        existing.extend(item for item in batch if "pull_request" not in item)
+        batch = api(f"issues?state=all&per_page=100&page={page}")
+        existing.extend(item for item in batch if trusted(item))
         if len(batch) < 100:
             break
         page += 1
